@@ -1,9 +1,11 @@
-#tensorflow==2.12.0
+tensorflow==2.18.1
+tensorflow-metal==1.2.0
+numpy<2
 scikit-learn
 scipy==1.11.4
 pandas==2.1.1
-pandasgui
 tqdm
-onnx==1.15.0
+onnx==1.23.2
 tf2onnx==1.16.1
+protobuf==6.31.1
 matplotlib

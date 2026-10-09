@@ -2,10 +2,6 @@
 import pandas as pd
 import tensorflow as tf
 from sklearn.model_selection import train_test_split
-import os
-
-os.environ["APPDATA"] = ""
-from pandasgui import show  # Optional for GUI display
 
 
 class DataHandler:
@@ -108,4 +104,3 @@ class DataHandler:
         )
 
         return train_dataset, test_dataset, X_test, y_test
-
