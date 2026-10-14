@@ -1,8 +1,10 @@
 # Setup
 
-Everyone uses their own Python 3.9 virtual environment (`.venv`) in the project root. Run the commands below one at a time. You only need to do this once.
+Everyone uses their own Python 3.11 virtual environment (`.venv`) in the project root. Run the commands below one at a time. You only need to do this once.
 
-Step 6 installs two packages on top of `requirements.txt`: `ipykernel`, so notebooks such as Lab 2 can use `.venv`, and `setuptools<81`, because `pandasgui` needs `pkg_resources`, which newer setuptools no longer includes.
+Why 3.11: Lab 3's verification tools need it. Vehicle has no Python 3.9 build, vibecheck needs 3.10 or newer, and Marabou has no 3.12 build. If you have an older 3.9 `.venv`, delete it and follow these steps again.
+
+Step 6 installs `requirements.txt` with an override file (`requirements-overrides.txt`). `tf2onnx` declares an old `protobuf` it does not really need, and TensorFlow 2.18 breaks with the newest one, so the override pins the version that works. It also installs `setuptools<81`, because `pandasgui` needs `pkg_resources`, which newer setuptools no longer includes.
 
 - [Windows (PowerShell)](#windows-powershell)
 - [macOS / Linux (Terminal)](#macos--linux-terminal)
@@ -12,7 +14,9 @@ Step 6 installs two packages on top of `requirements.txt`: `ipykernel`, so noteb
 
 ## Windows (PowerShell)
 
-**1. Install uv.** uv installs Python 3.9 for you. Skip this step if you already have uv.
+**Lab 3 note:** Marabou (one of Lab 3's two verifiers) has no Windows build. Everything else works in Windows, including Lab 3's training and its vibecheck checks; the Marabou cells print a message and skip. To run Marabou too, install WSL (`wsl --install` in an administrator PowerShell, then restart), open **Ubuntu**, and follow the [macOS / Linux](#macos--linux-terminal) steps inside it.
+
+**1. Install uv.** uv installs Python 3.11 for you. Skip this step if you already have uv.
 
 ```powershell
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
@@ -30,7 +34,7 @@ cd DroneGang
 **3. Create the environment**
 
 ```powershell
-uv venv --python 3.9 .venv
+uv venv --python 3.11 .venv
 ```
 
 **4. Stop git from tracking the environment folder**
@@ -54,7 +58,7 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 **6. Install the packages.** This takes a few minutes.
 
 ```powershell
-uv pip install -r requirements.txt "setuptools<81" ipykernel
+uv pip install -r requirements.txt --override requirements-overrides.txt "setuptools<81"
 ```
 
 **7. Check it works**
@@ -64,7 +68,7 @@ python --version
 python -c "import tensorflow as tf; print(tf.__version__)"
 ```
 
-You should see `Python 3.9.x` and `2.12.0`.
+You should see `Python 3.11.x` and `2.18.1`.
 
 **Each time you come back:**
 
@@ -76,6 +80,8 @@ cd DroneGang
 ---
 
 ## macOS / Linux (Terminal)
+
+These steps work on Linux and Apple Silicon Macs (M1/M2/M3/M4, macOS 14 or newer). Intel Macs are not supported: TensorFlow 2.18 has no Intel Mac build.
 
 **1. Install uv.** Skip this step if you already have uv.
 
@@ -95,7 +101,7 @@ cd DroneGang
 **3. Create the environment**
 
 ```bash
-uv venv --python 3.9 .venv
+uv venv --python 3.11 .venv
 ```
 
 **4. Stop git from tracking the environment folder**
@@ -112,19 +118,10 @@ source .venv/bin/activate
 
 Your prompt should now start with `(.venv)`.
 
-**6. Install the packages.** This takes a few minutes.
-
-Apple Silicon Macs (M1/M2/M3/M4), which need the `tensorflow-macos` build:
+**6. Install the packages.** This takes a few minutes. On Linux this downloads the CUDA build of PyTorch (several GB, used by vibecheck); on a machine without an NVIDIA GPU you can install the smaller CPU build first with `uv pip install torch --index-url https://download.pytorch.org/whl/cpu`.
 
 ```bash
-grep -v '^tensorflow' requirements.txt | uv pip install -r -
-uv pip install tensorflow-macos==2.12.0 "setuptools<81" ipykernel
-```
-
-Intel Macs and Linux:
-
-```bash
-uv pip install -r requirements.txt "setuptools<81" ipykernel
+uv pip install -r requirements.txt --override requirements-overrides.txt "setuptools<81"
 ```
 
 **7. Check it works**
@@ -134,7 +131,7 @@ python --version
 python -c "import tensorflow as tf; print(tf.__version__)"
 ```
 
-You should see `Python 3.9.x` and `2.12.0`.
+You should see `Python 3.11.x` and `2.18.1`.
 
 **Each time you come back:**
 
