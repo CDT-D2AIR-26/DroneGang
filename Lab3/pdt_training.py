@@ -3,11 +3,11 @@ import shutil
 import subprocess
 import numpy as np
 import tensorflow as tf
+import pandas as pd
+from sklearn.model_selection import train_test_split
 import vehicle_lang as vcl
 import vehicle_lang.loss.tensorflow as loss_tf
 import vehicle_lang.session as session
-
-from drone_data import load_splits
 
 # Safe execute command patch for Vehicle
 def _jupyter_safe_execute_command(args):
@@ -20,15 +20,18 @@ def _jupyter_safe_execute_command(args):
 
 session.execute_command = _jupyter_safe_execute_command
 
-# Data prep (grouped split shared with the notebooks; see drone_data.py)
-X_train, y_train, X_val, y_val, X_test, y_test = load_splits()
+# Data prep
+df = pd.read_csv('../python_training/data/Training_Data_Normalised.csv')
+X = df.iloc[:, :-1].values.astype('float32')
+y = df.iloc[:, -1].values.astype('float32')
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
 
 batch_size = 32
 train_dataset = tf.data.Dataset.from_tensor_slices((X_train, y_train)).shuffle(1024).batch(batch_size)
 
 # Setup model
 model_pdt = tf.keras.Sequential([
-    tf.keras.layers.Input(shape=(X_train.shape[1],), name='input_features'),
+    tf.keras.layers.Input(shape=(X.shape[1],), name='input_features'),
     tf.keras.layers.Dense(128, activation='relu'),
     tf.keras.layers.Dense(1, activation='linear')
 ])
