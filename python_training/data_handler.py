@@ -1,7 +1,7 @@
  
 import pandas as pd
 import tensorflow as tf
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import GroupShuffleSplit
 
 
 class DataHandler:
@@ -27,7 +27,9 @@ class DataHandler:
         Returns:
             pd.DataFrame: The loaded and processed dataframe.
         """
-        self.df = pd.read_csv(self.filepath, delim_whitespace=False, header=None)
+        # The CSV has a header row (vx, vy, omega, theta, x, y, e_x); replace it
+        # with the names used throughout this pipeline.
+        self.df = pd.read_csv(self.filepath, header=0)
         self.df.columns = [
             "dv_xpdt",
             "dv_ypdt",
@@ -90,9 +92,18 @@ class DataHandler:
         """
         X = self.df.drop(target_column, axis=1)
         y = self.df[target_column]
-        X_train, X_test, y_train, y_test = train_test_split(
-            X, y, test_size=test_size, random_state=random_state
+
+        # Group by flight state (the first four columns): the same state appears
+        # in several flights launched from different starting positions, so a
+        # random row split leaks test states into training.
+        state_cols = ["dv_xpdt", "dv_ypdt", "domegadt", "dthetadt"]
+        groups = self.df.groupby(state_cols, sort=False).ngroup().values
+        splitter = GroupShuffleSplit(
+            n_splits=1, test_size=test_size, random_state=random_state
         )
+        train_idx, test_idx = next(splitter.split(X, y, groups))
+        X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
+        y_train, y_test = y.iloc[train_idx], y.iloc[test_idx]
 
         train_dataset = (
             tf.data.Dataset.from_tensor_slices((X_train, y_train))

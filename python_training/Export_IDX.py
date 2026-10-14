@@ -18,7 +18,8 @@ filepath = DATA_DIR / "Training_Data_Normalised.csv"  # Path to the dataset file
 target_column = "target"  # Column name for the labels in the dataset
 input_size = 6  # Number of input features for the model
 
-data = pd.read_csv(filepath, delim_whitespace=False, header=None)
+# The CSV has a header row; the names below replace it.
+data = pd.read_csv(filepath, header=0)
 data.columns = [
     "dv_xpdt",
     "dv_ypdt",
