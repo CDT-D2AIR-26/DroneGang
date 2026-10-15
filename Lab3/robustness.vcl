@@ -78,3 +78,24 @@ closeToLine x =
 property3 : Bool
 property3 = forall x . validState x and intermediatePitch x and closeToLine x => -0.1 <= model x ! 0 <= 1.1
 
+--------------------------------------------------------------------------------
+-- Operational Flight Envelope Properties (Realistic Aerodynamic Coupling)
+--------------------------------------------------------------------------------
+
+operationalFlightEnvelope : State -> Bool
+operationalFlightEnvelope x =
+    0.05 <= x ! dv_x and x ! dv_x <= 0.95 and
+    0.10 <= x ! dv_y and x ! dv_y <= 0.95 and
+    0.10 <= x ! d_omega and x ! d_omega <= 0.90 and
+    0.10 <= x ! d_theta and x ! d_theta <= 0.90 and
+    0.00 <= x ! d_x and x ! d_x <= 1.00 and
+    0.00 <= x ! d_y and x ! d_y <= 1.00
+
+@property
+operationalProperty1 : Bool
+operationalProperty1 = forall x . validState x and operationalFlightEnvelope x and droneFarAboveLine x => model x ! 0 >= 0.5
+
+@property
+operationalProperty2 : Bool
+operationalProperty2 = forall x . validState x and operationalFlightEnvelope x and droneFarBelowLine x => model x ! 0 <= 0.5
+
