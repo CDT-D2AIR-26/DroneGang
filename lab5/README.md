@@ -27,7 +27,8 @@ lab5/
 ├── cora_zonotope_demo.m               # Zonotope operations: Minkowski sum, linear map, order reduction
 ├── setup_cora.m                       # MATLAB helper to add CORA to path & check toolboxes
 ├── simulate_mass_spring_damper.py     # Standalone Python simulation & reachability script
-├── DroneLab5.ipynb                    # Interactive Jupyter Notebook with all pre-rendered plots & theory
+├── DroneLab5.ipynb                    # Interactive Jupyter Notebook for Lab 5 with all pre-rendered plots
+├── Alsomitra_Verification_Lab5.ipynb  # Interactive Notebook applying Lab 5 reachability to Alsomitra drone paper
 ├── PRESENTATION.md                    # 15-minute slide-by-slide presentation deck (12 slides with timings)
 ├── figure_1_simulation.png            # Generated Figure 1 (ode45 point simulation)
 ├── figure_2_reachability.png          # Generated Figure 2 (CORA reachability & verification)
