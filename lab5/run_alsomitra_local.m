@@ -56,13 +56,14 @@ fprintf('[+] Initialized 6D continuous closed-loop systems (sampling period = 0.
 fprintf('--- Running Experiment 1: Closed-Loop Flight Simulations ---\n');
 initial_altitudes = [0.10, 0.15, 0.20, 0.25, 0.30]; % release heights in meters
 l_chord = 0.07;
-tFinal = 20.0;
+tFinal = 30.0; % Extended simulation horizon (full stable glide flight)
 
-figure('Visible', 'off', 'Position', [100, 100, 1200, 500]);
+fig1 = figure('Visible', 'off');
+fig1.Position = [100, 100, 1200, 500];
 
 % Subplot 1: Baseline Model
 subplot(1, 2, 1); hold on; grid on; box on;
-x_target = linspace(0, 30, 200);
+x_target = linspace(0, 4.0, 200);
 plot(x_target, -x_target, 'k--', 'LineWidth', 2.0, 'DisplayName', 'Desired Glide (y = -x)');
 fill([x_target, fliplr(x_target)], [-x_target - 2, fliplr(-x_target + 2)], [0.8 0.95 0.8], ...
      'EdgeColor', 'none', 'FaceAlpha', 0.5, 'DisplayName', 'Goal Corridor (\pm 2m)');
@@ -82,7 +83,7 @@ end
 title('Baseline NN Controller (Lab 3 MSE)', 'FontSize', 12, 'FontWeight', 'bold');
 xlabel('Horizontal Position x (m)', 'FontSize', 11);
 ylabel('Altitude y (m)', 'FontSize', 11);
-xlim([0, 25]); ylim([-28, 2]);
+xlim([0, 4.0]); ylim([-5.0, 0.5]);
 legend('Location', 'southwest', 'FontSize', 9);
 
 % Subplot 2: PDT Model
@@ -104,10 +105,10 @@ end
 title('Property-Driven Trained (PDT) NN (Lab 3)', 'FontSize', 12, 'FontWeight', 'bold');
 xlabel('Horizontal Position x (m)', 'FontSize', 11);
 ylabel('Altitude y (m)', 'FontSize', 11);
-xlim([0, 25]); ylim([-28, 2]);
+xlim([0, 4.0]); ylim([-5.0, 0.5]);
 legend('Location', 'southwest', 'FontSize', 9);
 
-exportgraphics(gcf, 'lab5/alsomitra_simulations_comparison.png', 'Resolution', 300);
+exportgraphics(fig1, 'lab5/alsomitra_simulations_comparison.png', 'Resolution', 300);
 fprintf('[+] Saved simulation comparison plot to lab5/alsomitra_simulations_comparison.png\n\n');
 
 %% 4. Experiment 2: CORA Continuous Reachability Analysis
@@ -139,7 +140,8 @@ R_pdt = reach(sys_pdt, params_reach, options);
 fprintf('[+] PDT Reachability completed in %.2f s (%d sets computed).\n', toc, length(R_pdt));
 
 % Plot Reachability Sets
-figure('Visible', 'off', 'Position', [100, 100, 800, 600]);
+fig2 = figure('Visible', 'off');
+fig2.Position = [100, 100, 800, 600];
 hold on; grid on; box on;
 
 % Target glide slope and goal corridor
@@ -154,9 +156,9 @@ fill([-0.05, 0.05, 0.05, -0.05], [0.19, 0.19, 0.21, 0.21], [0.9 0.9 0.9], ...
 % Plot reachable sets using CORA reachSet plot method
 plot(R_pdt, [5, 6], 'FaceColor', [0.1, 0.45, 0.85], 'FaceAlpha', 0.35);
 
-% Plot sample simulated trajectories
+% Plot sample simulated trajectories (full duration)
 for idx = 1:length(initial_altitudes)
-    params_sim.tFinal = 5.0;
+    params_sim.tFinal = tFinal;
     params_sim.x0 = [1; 0; 0; -0.45; 0; initial_altitudes(idx) / l_chord];
     [t, x_traj] = simulate(sys_pdt, params_sim);
     plot(x_traj(5, :)*l_chord, x_traj(6, :)*l_chord, 'Color', [0.8 0.1 0.1], ...
@@ -167,11 +169,11 @@ title('CORA Reachable Flight Tube: Alsomitra Drone with Lab 3 PDT Controller', .
       'FontSize', 12, 'FontWeight', 'bold');
 xlabel('Horizontal Position x (m)', 'FontSize', 11);
 ylabel('Altitude y (m)', 'FontSize', 11);
-xlim([0, 10]); ylim([-12, 1]);
+xlim([0, 4.0]); ylim([-5.0, 0.5]);
 legend('Desired Glide (y = -x)', 'Goal Corridor (\pm 2m)', 'Initial Set X_0', ...
        'Location', 'southwest', 'FontSize', 10);
 
-exportgraphics(gcf, 'lab5/alsomitra_reachability_local.png', 'Resolution', 300);
+exportgraphics(fig2, 'lab5/alsomitra_reachability_local.png', 'Resolution', 300);
 fprintf('[+] Saved reachability plot to lab5/alsomitra_reachability_local.png\n\n');
 
 %% 5. Verification Verdict Summary
