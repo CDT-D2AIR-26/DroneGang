@@ -28,8 +28,13 @@ lab5/
 ├── setup_cora.m                       # MATLAB helper to add CORA to path & check toolboxes
 ├── simulate_mass_spring_damper.py     # Standalone Python simulation & reachability script
 ├── DroneLab5.ipynb                    # Interactive Jupyter Notebook for Lab 5 with all pre-rendered plots
-├── Alsomitra_Verification_Lab5.ipynb  # Interactive Notebook applying Lab 5 reachability to Alsomitra drone paper
+├── Alsomitra_Verification_Lab5.ipynb  # Interactive Notebook applying Lab 5 reachability to Alsomitra drone
 ├── PRESENTATION.md                    # 15-minute slide-by-slide presentation deck (12 slides with timings)
+├── alsomitra_glider_dynamics.m        # 6D nonlinear aerodynamic model of Alsomitra glider
+├── run_alsomitra_local.m             # Local MATLAB script running simulations & CORA reachability
+├── lab3_models.mat                    # Weights from Lab 3 drone_model.onnx & drone_model_pdt.onnx
+├── alsomitra_simulations_comparison.png # Flight trajectories (Baseline MSE vs Lab 3 PDT)
+├── alsomitra_reachability_local.png   # Local CORA reachable flight tube for PDT controller
 ├── figure_1_simulation.png            # Generated Figure 1 (ode45 point simulation)
 ├── figure_2_reachability.png          # Generated Figure 2 (CORA reachability & verification)
 ├── exp1_goal_attainment_t8.png        # Exp 1 plot: Extended horizon t=8s -> Verification PASSES
