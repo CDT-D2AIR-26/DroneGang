@@ -1,8 +1,8 @@
-"""Shared data loading for the Lab 3 scripts.
+"""Shared data loading for the Lab 3 scripts and notebook.
 
-Loads Training_Data_Normalised.csv and splits it exactly as the Lab 2 and
-Lab 3 notebooks do, so the scripts and notebooks train and test on the same
-rows.
+Loads Colin's 60k dataset (Training_Data_Normalised.csv) and his 17 PID
+flights (Training_Data_680.csv), and splits them the same way everywhere, so
+the scripts and the notebook train and test on the same rows.
 """
 from pathlib import Path
 
@@ -11,7 +11,23 @@ import pandas as pd
 from sklearn.model_selection import GroupShuffleSplit
 
 # Resolved from this file's location, so the scripts work from any directory.
-CSV_PATH = Path(__file__).resolve().parent.parent / "python_training" / "data" / "Training_Data_Normalised.csv"
+REPO = Path(__file__).resolve().parent.parent
+CSV_PATH = REPO / "python_training" / "data" / "Training_Data_Normalised.csv"
+PID_CSV_PATH = REPO / "python_training" / "data" / "Training_Data_680.csv"
+NORMALISATION_CSV = REPO / "matlab_simulation" / "data" / "Normalisation_Constants.csv"
+
+# Colin's PID flights (see python_training/data/README_Training_Data_680.md):
+# 17 flights x 40 control steps, released at 0.10-0.30 m in 12.5 mm steps.
+# They are split by whole flight, so test flights are never seen in training.
+# The 60k dataset has almost no steady glide on the target line, which is
+# where a real flight spends most of its time; without these flights the
+# networks score R2 below 0 on them and fly ~1 m above the line in closed loop.
+PID_FLIGHTS, PID_STEPS = 17, 40
+PID_TEST_FLIGHTS = (2, 6, 10, 14)      # release heights 0.125, 0.175, 0.225, 0.275 m
+PID_VAL_FLIGHTS = (4, 12)              # release heights 0.15, 0.25 m
+# 11 training flights are only 440 rows next to ~38k from the 60k dataset, so
+# each is repeated to give the steady glide enough weight in the loss.
+PID_TRAIN_REPEATS = 10
 
 FEATURE_NAMES = ["vx", "vy", "omega", "theta", "x", "y"]
 TARGET_NAME = "e_x"
@@ -56,13 +72,35 @@ def load_dataframe():
     return pd.read_csv(CSV_PATH)
 
 
-def load_splits(test_size=0.2, val_size=0.2, random_state=42):
+def load_pid_flights():
+    """Colin's PID flights, normalised: float32 array of shape (17, 40, 7)
+    with the 6 inputs and e_x (his error column is dropped)."""
+    raw = np.loadtxt(PID_CSV_PATH, delimiter=",")[:, [0, 1, 2, 3, 4, 5, 7]]
+    centre, scale = np.loadtxt(NORMALISATION_CSV, delimiter=",")
+    return ((raw - centre) / scale).astype("float32").reshape(PID_FLIGHTS, PID_STEPS, 7)
+
+
+def pid_split(name):
+    """Normalised (X, y) of the PID flights in the 'train', 'val' or 'test' split."""
+    flights = load_pid_flights()
+    held = set(PID_TEST_FLIGHTS) | set(PID_VAL_FLIGHTS)
+    index = {"test": PID_TEST_FLIGHTS, "val": PID_VAL_FLIGHTS,
+             "train": [i for i in range(PID_FLIGHTS) if i not in held]}[name]
+    rows = flights[list(index)].reshape(-1, 7)
+    return rows[:, :6], rows[:, 6]
+
+
+def load_splits(test_size=0.2, val_size=0.2, random_state=42, pid=True):
     """Return float32 (X_train, y_train, X_val, y_val, X_test, y_test).
 
-    The split is grouped by flight state (vx, vy, omega, theta): the same state
-    appears in several flights launched from different starting positions, so
-    a random row split leaks test states into training. Grouping keeps every
-    copy of a state on one side of the split (see state_groups).
+    The 60k dataset is split grouped by flight state (vx, vy, omega, theta):
+    the same state appears in several flights launched from different starting
+    positions, so a random row split leaks test states into training. Grouping
+    keeps every copy of a state on one side of the split (see state_groups).
+
+    With pid=True (the default), Colin's PID flights are added by whole flight:
+    training flights (repeated PID_TRAIN_REPEATS times) to train, the others to
+    validation and test. Use pid_split('test') to score the PID flights alone.
     """
     df = load_dataframe()
     X = df[FEATURE_NAMES].values.astype("float32")
@@ -76,4 +114,19 @@ def load_splits(test_size=0.2, val_size=0.2, random_state=42):
     train_idx, val_idx = train_full_idx[train_idx], train_full_idx[val_idx]
 
     assert not np.isin(groups[test_idx], groups[train_idx]).any(), "test states leaked into training"
-    return X[train_idx], y[train_idx], X[val_idx], y[val_idx], X[test_idx], y[test_idx]
+    splits = [X[train_idx], y[train_idx], X[val_idx], y[val_idx], X[test_idx], y[test_idx]]
+    if pid:
+        Xp, yp = pid_split("train")
+        splits[0] = np.concatenate([splits[0]] + [Xp] * PID_TRAIN_REPEATS)
+        splits[1] = np.concatenate([splits[1]] + [yp] * PID_TRAIN_REPEATS)
+        for i, name in ((2, "val"), (4, "test")):
+            Xp, yp = pid_split(name)
+            splits[i] = np.concatenate([splits[i], Xp])
+            splits[i + 1] = np.concatenate([splits[i + 1], yp])
+        # The PID rows were appended as one block. A small shuffle buffer (the
+        # notebook uses 1024) then serves them together at the end of every epoch,
+        # and the final weights over-fit them: the base model fell from R2 0.998
+        # to 0.949 on the 60k test set. Shuffle the training rows once here.
+        order = np.random.default_rng(random_state).permutation(len(splits[0]))
+        splits[0], splits[1] = splits[0][order], splits[1][order]
+    return tuple(splits)

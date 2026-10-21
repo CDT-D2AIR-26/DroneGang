@@ -35,7 +35,13 @@ parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.R
 parser.add_argument("--epochs", type=int, default=30, help="PDT epochs (all training data each epoch)")
 parser.add_argument("--alpha", type=float, default=0.8, help="weight on MSE; (1 - alpha) on the property losses")
 parser.add_argument("--lr", type=float, default=3e-4, help="PDT learning rate")
-parser.add_argument("--ystar", type=float, default=0.12, help="distance from the line x + y = 1 for properties 1-2")
+parser.add_argument("--ystar", type=float, default=0.12, help="distance from the line x + y = 1 for properties 1-3")
+parser.add_argument("--limit-above", type=float, default=0.5,
+                    help="property 1 in training: far above the line -> e_x >= this (Colin's property: 0.5; "
+                         "his envelope: 0.95)")
+parser.add_argument("--limit-below", type=float, default=0.5,
+                    help="property 2 in training: far below the line -> e_x <= this (Colin's property: 0.5; "
+                         "his envelope: 0.05)")
 parser.add_argument("--epsilon", type=float, default=0.01, help="robustness perturbation size")
 parser.add_argument("--delta", type=float, default=0.1, help="allowed output change for robustness")
 parser.add_argument("--search", choices=["local", "box", "mixed"], default="box",
@@ -145,14 +151,18 @@ spec = loss_tf.load_specification(str(HERE / "robustness_pdt.vcl"),
                                   samplers={"perturbation": BatchedFGSMSampler()})
 # AutoGraph cannot convert Vehicle's generated loss functions (it prints a
 # warning per function and runs them as they are), so skip the attempt.
-robust_loss_fn, prop1_loss_fn, prop2_loss_fn = (tf.autograph.experimental.do_not_convert(spec[name])
-                                                for name in ("robust", "property1", "property2"))
+robust_loss_fn, prop1_loss_fn, prop2_loss_fn, prop3_loss_fn = (
+    tf.autograph.experimental.do_not_convert(spec[name]) for name in ("robust", "property1", "property2", "property3"))
+# Extra parameters of each property's loss.
+PROP_PARAMS = {"above": dict(limitAbove=args.limit_above), "below": dict(limitBelow=args.limit_below), "near": {}}
+# Property 3's pitch band in normalised units (see robustness_pdt.vcl).
+P3_THETA = (0.19154150355108912, 0.2503992623516354)
 
 # Check the implication patch: with a model that always outputs 0, property 1
 # must be broken above the line and hold below it. If a Vehicle update fixes
 # the bug itself, this fails instead of silently swapping the branches back.
 _zero = lambda x: tf.zeros((tf.shape(x)[0], 1)) if len(x.shape) == 2 else tf.zeros((1,))
-_p1 = np.ravel(prop1_loss_fn(n=2, model=_zero, ystar=0.15,
+_p1 = np.ravel(prop1_loss_fn(n=2, model=_zero, ystar=0.15, limitAbove=0.5,
                              trainingStates=tf.constant([[.5] * 4 + [.9, .9], [.5] * 4 + [.1, .1]])))
 assert _p1[0] > 0 >= _p1[1], f"implication patch check failed: {_p1}"
 
@@ -185,7 +195,7 @@ def property_loss(loss_vec):
     return tf.reduce_mean(tf.nn.relu(tf.stack(loss_vec)))
 
 
-# Marabou checks properties 1-2 for every valid state; Vehicle 0.28 cannot
+# Marabou checks properties 1-3 for every valid state; Vehicle 0.28 cannot
 # compile those global versions into a loss, so search for violating states
 # ourselves. "local": motion (vx, vy, omega, theta) within search_radius of a
 # real state, position anywhere in [0, 1]^2. "box": anywhere in [0, 1]^6, as
@@ -194,28 +204,31 @@ search_radius = 0.05
 search_steps = 5
 
 
-def into_region(states, above):
-    """Move (x, y) the shortest way into the property's region: x + y >= 1 + ystar
-    (above) or x + y <= 1 - ystar (below), staying inside [0, 1]^2.
+def into_region(states, region):
+    """Move a state the shortest way into a property's region, inside [0, 1]^6:
+    "above": x + y >= 1 + ystar (property 1); "below": x + y <= 1 - ystar
+    (property 2); "near": |x + y - 1| <= ystar and pitch in property 3's band.
 
     Outside the region the property holds trivially, its loss is constant and
     has no gradient, so a search step that leaves the region gets stuck there.
     Without this, most search states ended outside it and training reported a
     near-zero property loss while a third of the region was still violated.
     """
-    x, y = states[:, 4:5], states[:, 5:6]
-    if above:
-        target = 1.0 + args.ystar
+    theta, x, y = states[:, 3:4], states[:, 4:5], states[:, 5:6]
+    if region in ("above", "near"):          # raise x + y to at least 1 + ystar (above) / 1 - ystar (near)
+        target = 1.0 + args.ystar if region == "above" else 1.0 - args.ystar
         x = tf.clip_by_value(x + tf.nn.relu(target - x - y) / 2, 0.0, 1.0)
         y = tf.clip_by_value(y + tf.nn.relu(target - x - y), 0.0, 1.0)
-    else:
-        target = 1.0 - args.ystar
+    if region in ("below", "near"):          # lower x + y to at most 1 - ystar (below) / 1 + ystar (near)
+        target = 1.0 - args.ystar if region == "below" else 1.0 + args.ystar
         x = tf.clip_by_value(x - tf.nn.relu(x + y - target) / 2, 0.0, 1.0)
         y = tf.clip_by_value(y - tf.nn.relu(x + y - target), 0.0, 1.0)
-    return tf.concat([states[:, :4], x, y], axis=1)
+    if region == "near":
+        theta = tf.clip_by_value(theta, *P3_THETA)
+    return tf.concat([states[:, :3], theta, x, y], axis=1)
 
 
-def find_violating_states(prop_loss_fn, x_batch, above):
+def find_violating_states(prop_loss_fn, x_batch, region):
     lo = tf.concat([tf.clip_by_value(x_batch[:, :4] - search_radius, 0.0, 1.0), tf.zeros_like(x_batch[:, 4:])], axis=1)
     hi = tf.concat([tf.clip_by_value(x_batch[:, :4] + search_radius, 0.0, 1.0), tf.ones_like(x_batch[:, 4:])], axis=1)
     if args.search != "local":
@@ -224,35 +237,37 @@ def find_violating_states(prop_loss_fn, x_batch, above):
             in_box = tf.range(pdt_batch_size)[:, None] >= pdt_batch_size // 2
         lo = tf.where(in_box, tf.zeros_like(lo), lo)
         hi = tf.where(in_box, tf.ones_like(hi), hi)
-    states = into_region(lo + tf.random.uniform(tf.shape(x_batch)) * (hi - lo), above)
+    states = into_region(lo + tf.random.uniform(tf.shape(x_batch)) * (hi - lo), region)
     for _ in range(search_steps):
         with tf.GradientTape() as tape:
             tape.watch(states)
-            loss = tf.reduce_sum(tf.stack(prop_loss_fn(n=pdt_batch_size, model=model_wrapper,
-                                                       ystar=args.ystar, trainingStates=states)))
+            loss = tf.reduce_sum(tf.stack(prop_loss_fn(n=pdt_batch_size, model=model_wrapper, ystar=args.ystar,
+                                                       trainingStates=states, **PROP_PARAMS[region])))
         grad = tape.gradient(loss, states)
         grad = tf.zeros_like(states) if grad is None else grad
         states = tf.clip_by_value(states + 0.25 * (hi - lo) * tf.sign(grad), lo, hi)
-        states = tf.stop_gradient(into_region(states, above))
+        states = tf.stop_gradient(into_region(states, region))
     return states
 
 
 @tf.function
 def pdt_train_step(x_batch, y_batch):
-    p1_states = find_violating_states(prop1_loss_fn, x_batch, above=True)    # far above -> pitch down
-    p2_states = find_violating_states(prop2_loss_fn, x_batch, above=False)   # far below -> pitch up
+    p1_states = find_violating_states(prop1_loss_fn, x_batch, "above")   # far above -> pitch down
+    p2_states = find_violating_states(prop2_loss_fn, x_batch, "below")   # far below -> pitch up
+    p3_states = find_violating_states(prop3_loss_fn, x_batch, "near")    # near the line -> no extreme output
     with tf.GradientTape() as tape:
         mse_loss = mse_loss_fn(y_batch, model_pdt(x_batch, training=True))
         common = dict(n=pdt_batch_size, model=model_wrapper)
         l_robust = property_loss(robust_loss_fn(**common, epsilon=args.epsilon, delta=args.delta,
                                                 trainingStates=x_batch, trainingLabels=tf.reshape(y_batch, (-1,))))
-        l_p1 = property_loss(prop1_loss_fn(**common, ystar=args.ystar, trainingStates=p1_states))
-        l_p2 = property_loss(prop2_loss_fn(**common, ystar=args.ystar, trainingStates=p2_states))
-        constraint_loss = l_robust + l_p1 + l_p2
+        l_p1 = property_loss(prop1_loss_fn(**common, ystar=args.ystar, trainingStates=p1_states, **PROP_PARAMS["above"]))
+        l_p2 = property_loss(prop2_loss_fn(**common, ystar=args.ystar, trainingStates=p2_states, **PROP_PARAMS["below"]))
+        l_p3 = property_loss(prop3_loss_fn(**common, ystar=args.ystar, trainingStates=p3_states))
+        constraint_loss = l_robust + l_p1 + l_p2 + l_p3
         total_loss = args.alpha * mse_loss + (1 - args.alpha) * constraint_loss
     grads = tape.gradient(total_loss, model_pdt.trainable_weights)
     optimizer_pdt.apply_gradients(zip(grads, model_pdt.trainable_weights))
-    return tf.stack([mse_loss, l_robust, l_p1, l_p2])
+    return tf.stack([mse_loss, l_robust, l_p1, l_p2, l_p3])
 
 
 # The property losses above only see the states the search found. As an
@@ -260,27 +275,30 @@ def pdt_train_step(x_batch, y_batch):
 # from its whole region (what Marabou checks), each epoch.
 _check_states = np.random.default_rng(0).uniform(0, 1, (200_000, 6)).astype("float32")
 _check_sum = _check_states[:, 4] + _check_states[:, 5]
+_check_near = (np.abs(_check_sum - 1) <= args.ystar) & (_check_states[:, 3] >= P3_THETA[0]) & (_check_states[:, 3] <= P3_THETA[1])
 
 
 def box_violations(model):
     out = model.predict(_check_states, verbose=0, batch_size=8192).ravel()
     above, below = _check_sum >= 1 + args.ystar, _check_sum <= 1 - args.ystar
-    return (out[above] < 0.5).mean(), (out[below] > 0.5).mean()
+    near = out[_check_near]
+    return ((out[above] < args.limit_above).mean(), (out[below] > args.limit_below).mean(),
+            ((near < -0.1) | (near > 1.1)).mean())
 
 
 print(f"PDT: {args.epochs} epochs, alpha={args.alpha}, lr={args.lr}, ystar={args.ystar}, "
-      f"epsilon={args.epsilon}, delta={args.delta}, search={args.search}")
+      f"limits {args.limit_above}/{args.limit_below}, epsilon={args.epsilon}, delta={args.delta}, search={args.search}")
 for epoch in range(args.epochs):
     start = time.time()
-    totals, steps = np.zeros(4), 0
+    totals, steps = np.zeros(5), 0
     for x_batch, y_batch in train_dataset_pdt:
         totals += pdt_train_step(x_batch, y_batch).numpy()
         steps += 1
-    mse, rob, p1, p2 = totals / steps
+    mse, rob, p1, p2, p3 = totals / steps
     _, val = metrics(model_pdt, X_val, y_val)
-    v1, v2 = box_violations(model_pdt)
+    v1, v2, v3 = box_violations(model_pdt)
     print(f"Epoch {epoch + 1}/{args.epochs}: MSE={mse:.5f}, Robust={rob - ROBUST_FLOOR:.4f} (above floor), "
-          f"P1={p1:.4f}, P2={p2:.4f}, P1/P2 violated on {v1:.1%}/{v2:.1%} of random region states, "
+          f"P1={p1:.4f}, P2={p2:.4f}, P3={p3:.4f}, P1/P2/P3 violated on {v1:.1%}/{v2:.1%}/{v3:.1%} of random region states, "
           f"Val MAE={val['MAE']:.4f}, Val R2={val['R2']:.4f}, Time={time.time() - start:.1f}s")
 
 # -----------------------------------------------------------------------------

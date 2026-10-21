@@ -47,7 +47,7 @@ robust : Vector Bool n
 robust = foreach i . robustAround (trainingStates ! i) (trainingLabels ! i)
 
 --------------------------------------------------------------------------------
--- Properties 1-2: flight envelope around the target line
+-- Properties 1-3: flight envelope around the target line (Colin's y* properties)
 --------------------------------------------------------------------------------
 -- Written in normalised units around the target line of THIS dataset, which is
 -- x + y = 1 (fitted to the rows where the controller switches: y = -0.992 x + 0.991).
@@ -57,10 +57,6 @@ robust = foreach i . robustAround (trainingStates ! i) (trainingLabels ! i)
 -- ystar is the distance from the line in x + y units: 0 is the line, and the
 -- valid inputs reach at most 1 on either side (so a critical ystar of 1.0
 -- means nothing was proved).
---
--- Property 3 (near the line + intermediate pitch -> safe output) is dropped:
--- its pitch band also used the old scaling, and in that region the real
--- controller uses the full 0-1 range, so the data gives it no useful bound.
 
 @parameter
 ystar : Real
@@ -80,3 +76,20 @@ property1 = forall x . validState x and droneFarAboveLine x => model x ! 0 >= 0.
 @property
 property2 : Bool
 property2 = forall x . validState x and droneFarBelowLine x => model x ! 0 <= 0.5
+
+-- Property 3 (Colin's): close to the line and at an intermediate pitch -> no
+-- extreme output. Colin's pitch band is -0.796 <= theta <= -0.743 rad; with
+-- the normalisation Lab 5 uses (Colin's constants, theta = theta_n *
+-- 0.900476013359655 - 0.968478529510599) that is 0.19154 <= theta_n <= 0.25040.
+-- Unlike properties 1-2 it gets harder as ystar grows (the region is bigger),
+-- so its sweep reports the LARGEST ystar proved.
+
+intermediatePitch : State -> Bool
+intermediatePitch x = 0.19154150355108912 <= x ! d_theta <= 0.2503992623516354
+
+closeToLine : State -> Bool
+closeToLine x = 1 - ystar <= x ! d_x + x ! d_y <= 1 + ystar
+
+@property
+property3 : Bool
+property3 = forall x . validState x and intermediatePitch x and closeToLine x => -0.1 <= model x ! 0 <= 1.1
