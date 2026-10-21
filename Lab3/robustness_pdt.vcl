@@ -16,6 +16,9 @@ epsilon : Real
 @parameter
 delta : Real
 
+@parameter
+ystar : Real
+
 validState : State -> Bool
 validState x = forall i . 0 <= x ! i <= 1
 
@@ -47,49 +50,59 @@ robust : Vector Bool n
 robust = foreach i . robustAround (trainingStates ! i) (trainingLabels ! i)
 
 --------------------------------------------------------------------------------
--- Properties 1-2: flight envelope around the target line
+-- Property 1: Drone far above line -> pitch down (output >= 0.5)
 --------------------------------------------------------------------------------
--- Written in normalised units around the target line of THIS dataset, which is
--- x + y = 1 (fitted to the rows where the controller switches: y = -0.992 x + 0.991).
--- The old version converted x and y back to positions with the scaling numbers
--- of the original 360-row dataset, which puts the line in the wrong place
--- (y = -0.899 x + 0.898) for this data.
--- ystar is the distance from the line in x + y units: 0 is the line, and the
--- valid inputs reach at most 1 on either side (so a critical ystar of 1.0
--- means nothing was proved).
---
--- Property 3 (near the line + intermediate pitch -> safe output) is dropped:
--- its pitch band also used the old scaling, and in that region the real
--- controller uses the full 0-1 range, so the data gives it no useful bound.
-
-@parameter
-ystar : Real
 
 droneFarAboveLine : State -> Bool
-droneFarAboveLine x = x ! d_x + x ! d_y >= 1 + ystar
+droneFarAboveLine x =
+    (x ! d_y * 45.878638794593570) - 41.681405266088724 >= -((x ! d_x * 41.232296222734604) + 0.482420778264618) + ystar
 
-droneFarBelowLine : State -> Bool
-droneFarBelowLine x = x ! d_x + x ! d_y <= 1 - ystar
-
--- Training uses "foreach state" versions: Vehicle 0.28 cannot compile the
--- "forall" versions (conditions mixing x and y) into a loss, so the training
--- code searches for the worst states itself and passes them in.
-
--- Property 1: far above the line -> pitch down (output >= 0.5)
 prop1Around : State -> Bool
-prop1Around x = droneFarAboveLine x => model x ! 0 >= 0.5
+prop1Around x =
+    droneFarAboveLine x => model x ! 0 >= 0.5
 
 @property
 property1 : Vector Bool n
 property1 = foreach i . prop1Around (trainingStates ! i)
 
--- Property 2: far below the line -> pitch up (output <= 0.5)
+--------------------------------------------------------------------------------
+-- Property 2: Drone far below line -> pitch up (output <= 0.5)
+--------------------------------------------------------------------------------
+
+droneFarBelowLine : State -> Bool
+droneFarBelowLine x =
+    (x ! d_y * 45.878638794593570) - 41.681405266088724 <= -((x ! d_x * 41.232296222734604) + 0.482420778264618) - ystar
+
 prop2Around : State -> Bool
-prop2Around x = droneFarBelowLine x => model x ! 0 <= 0.5
+prop2Around x =
+    droneFarBelowLine x => model x ! 0 <= 0.5
 
 @property
 property2 : Vector Bool n
 property2 = foreach i . prop2Around (trainingStates ! i)
+
+--------------------------------------------------------------------------------
+-- Property 3: Close to line & intermediate pitch -> safe control (-0.1 <= output <= 1.1)
+--------------------------------------------------------------------------------
+
+intermediatePitch : State -> Bool
+intermediatePitch x =
+    -0.796 <= (x ! d_theta * 0.900476013359655) - 0.968478529510599 and
+    (x ! d_theta * 0.900476013359655) - 0.968478529510599 <= -0.743
+
+closeToLine : State -> Bool
+closeToLine x =
+    (x ! d_y * 45.878638794593570) - 41.681405266088724 >= -((x ! d_x * 41.232296222734604) + 0.482420778264618) - ystar and
+    (x ! d_y * 45.878638794593570) - 41.681405266088724 <= -((x ! d_x * 41.232296222734604) + 0.482420778264618) + ystar
+
+prop3Around : State -> Bool
+prop3Around x =
+    intermediatePitch x and closeToLine x =>
+    -0.1 <= model x ! 0 and model x ! 0 <= 1.1
+
+@property
+property3 : Vector Bool n
+property3 = foreach i . prop3Around (trainingStates ! i)
 
 --------------------------------------------------------------------------------
 -- Differentiable logic: additive QLL with trueElement = 0.0 for batch loss
