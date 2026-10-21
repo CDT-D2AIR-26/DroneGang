@@ -29,8 +29,14 @@ for i = 1:length(possible_paths)
     end
 end
 
+% CORA may already be on the MATLAB path (e.g. added by startup.m) from
+% another folder; use that installation instead of failing.
+if isempty(cora_path) && exist('installCORA', 'file')
+    cora_path = fileparts(which('installCORA'));
+end
+
 if isempty(cora_path)
-    error('CORA folder not found! Expected at ~/CORA');
+    error('CORA folder not found! Expected at ~/CORA, or CORA on the MATLAB path');
 end
 
 fprintf('[+] Found CORA at: %s\n', cora_path);

@@ -1,4 +1,4 @@
--- Flight-envelope properties in normalised units, following the supervisor's
+-- Flight-envelope properties in normalised units, following Colin's
 -- suggestion: plot the data as (x + y) against e_x and find, for each ystar,
 -- the strictest output limit the network provably respects.
 --

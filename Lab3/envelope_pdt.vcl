@@ -1,4 +1,4 @@
--- Property-driven training spec for the supervisor's flight envelope, in
+-- Property-driven training spec for Colin's flight envelope, in
 -- normalised units (x + y = 1 is the target line). The thresholds come from
 -- the data: above x + y = 1.2 every row has e_x = 1, below x + y = 0.9 every
 -- row has e_x = 0, so training towards these rules never fights the labels.

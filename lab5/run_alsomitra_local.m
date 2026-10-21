@@ -57,6 +57,9 @@ fprintf('--- Running Experiment 1: Closed-Loop Flight Simulations ---\n');
 initial_altitudes = [0.10, 0.15, 0.20, 0.25, 0.30]; % release heights in meters
 l_chord = 0.07;
 tFinal = 30.0; % Extended simulation horizon (full stable glide flight)
+% Pitch and final corridor distance of every simulation, for the verdicts in section 5.
+theta_range = struct('base', [inf, -inf], 'pdt', [inf, -inf]);
+corridor_end = struct('base', [], 'pdt', []);
 
 fig1 = figure('Visible', 'off');
 fig1.Position = [100, 100, 1200, 500];
@@ -77,6 +80,8 @@ for idx = 1:length(initial_altitudes)
     [t, x_traj] = simulate(sys_base, params_sim);
     x_m = x_traj(5, :) * l_chord;
     y_m = x_traj(6, :) * l_chord;
+    theta_range.base = [min(theta_range.base(1), min(x_traj(4, :))), max(theta_range.base(2), max(x_traj(4, :)))];
+    corridor_end.base(end + 1) = abs(y_m(end) + x_m(end));
     plot(x_m, y_m, 'Color', colors(idx, :), 'LineWidth', 1.5, ...
          'DisplayName', sprintf('Release h_0 = %.2fm', h0));
 end
@@ -99,6 +104,8 @@ for idx = 1:length(initial_altitudes)
     [t, x_traj] = simulate(sys_pdt, params_sim);
     x_m = x_traj(5, :) * l_chord;
     y_m = x_traj(6, :) * l_chord;
+    theta_range.pdt = [min(theta_range.pdt(1), min(x_traj(4, :))), max(theta_range.pdt(2), max(x_traj(4, :)))];
+    corridor_end.pdt(end + 1) = abs(y_m(end) + x_m(end));
     plot(x_m, y_m, 'Color', colors(idx, :), 'LineWidth', 1.5, ...
          'DisplayName', sprintf('Release h_0 = %.2fm', h0));
 end
@@ -176,11 +183,45 @@ legend('Desired Glide (y = -x)', 'Goal Corridor (\pm 2m)', 'Initial Set X_0', ..
 exportgraphics(fig2, 'lab5/alsomitra_reachability_local.png', 'Resolution', 300);
 fprintf('[+] Saved reachability plot to lab5/alsomitra_reachability_local.png\n\n');
 
-%% 5. Verification Verdict Summary
+%% 5. Verification Verdict Summary (computed from the runs above)
+% Properties 1-2 are checked on the simulations of Experiment 1 (evidence,
+% not proofs). Property 3 checks that simulations started INSIDE the
+% reachability initial set are inside the reachable sets' interval hulls at
+% each time point CORA returns (a point outside the hull is certainly outside
+% the set). No checked points counts as not passed.
+pitch_ok = @(r) r(1) >= -0.93 && r(2) <= -0.07;
+verdict = {'FAILED', 'PASSED'};
+
+n_inside = 0; n_points = 0;
+rng(0);
+for k = 1:5
+    y0 = y_center + (2 * rand - 1) * w;
+    params_sim.tFinal = params_reach.tFinal;
+    params_sim.x0 = [1; 0; 0; -0.45; 0; y0 / l_chord];
+    [t, x_traj] = simulate(sys_pdt, params_sim);
+    [t, keep] = unique(t(:));
+    x_traj = x_traj(:, keep);
+    for j = 1:length(R_pdt.timePoint.set)
+        tj = R_pdt.timePoint.time{j};
+        if tj < t(1) || tj > t(end)
+            continue;
+        end
+        xj = interp1(t, x_traj', tj)';
+        hull = interval(R_pdt.timePoint.set{j});
+        n_points = n_points + 1;
+        n_inside = n_inside + contains(hull, xj, 'exact', 1e-9);
+    end
+end
+
 fprintf('=================================================================\n');
 fprintf('  VERIFICATION VERDICT REPORT (LOCAL CORA + LAB 3 NETWORKS)      \n');
 fprintf('=================================================================\n');
-fprintf('  Property 1: Pitch Stability (theta in [-0.93, -0.07] rad): PASSED\n');
-fprintf('  Property 2: Glide Corridor Tracking (|y - (-x)| <= 2m):    PASSED\n');
-fprintf('  Property 3: Set Containment (Simulations inside Reach Tube): PASSED\n');
+fprintf('  Property 1: Pitch in [-0.93, -0.07] rad on every simulation\n');
+fprintf('     Baseline: theta in [%.3f, %.3f] -> %s\n', theta_range.base, verdict{pitch_ok(theta_range.base) + 1});
+fprintf('     PDT:      theta in [%.3f, %.3f] -> %s\n', theta_range.pdt, verdict{pitch_ok(theta_range.pdt) + 1});
+fprintf('  Property 2: |y - (-x)| <= 2 m at t = %.0f s on every simulation\n', tFinal);
+fprintf('     Baseline: worst %.2f m -> %s\n', max(corridor_end.base), verdict{(max(corridor_end.base) <= 2) + 1});
+fprintf('     PDT:      worst %.2f m -> %s\n', max(corridor_end.pdt), verdict{(max(corridor_end.pdt) <= 2) + 1});
+fprintf('  Property 3: PDT simulations from the initial set inside the reach tube\n');
+fprintf('     %d/%d simulated points inside -> %s\n', n_inside, n_points, verdict{(n_points > 0 && n_inside == n_points) + 1});
 fprintf('=================================================================\n');
