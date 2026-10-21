@@ -1,7 +1,7 @@
 FULL-FLIGHT REACHABILITY (CORA, guaranteed bounds)
-Base NN (Lab 3, MSE): 0/16 slices reached t = 20 s; 16 stopped early at t = 2.64-2.82 s (set explosion)
-   pitch while the sets are available: theta in [-0.438, 0.000] rad
-   x + y at t = 20 s: not available (not every slice reached the end)
-PDT NN (Lab 3): 0/16 slices reached t = 20 s; 16 stopped early at t = 11.76-13.08 s (set explosion)
-   pitch while the sets are available: theta in [-0.764, 0.000] rad
+Base NN (Lab 3, MSE): 16/16 slices reached t = 20 s
+   pitch while the sets are available: theta in [-0.973, 0.000] rad
+   x + y at t = 20 s: [-0.57, 1.12] chord lengths -> PASSED for |x + y| <= 2
+PDT NN (Lab 3): 15/16 slices reached t = 20 s; 1 stopped early at t = 19.88-19.88 s (set explosion)
+   pitch while the sets are available: theta in [-0.978, 0.000] rad
    x + y at t = 20 s: not available (not every slice reached the end)

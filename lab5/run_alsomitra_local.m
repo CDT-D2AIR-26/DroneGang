@@ -42,6 +42,7 @@ theta_range = struct('base', [inf, -inf], 'pdt', [inf, -inf]);
 corridor_end = struct('base', [], 'pdt', []);
 
 fig1 = figure('Visible', 'off');
+theme(fig1, 'light');   % MATLAB otherwise follows the system's dark mode
 fig1.Position = [100, 100, 1200, 500];
 
 % Subplot 1: Baseline Model
@@ -128,6 +129,7 @@ fprintf('[+] PDT Reachability completed in %.2f s (%d sets computed).\n', toc, l
 
 % Plot Reachability Sets
 fig2 = figure('Visible', 'off');
+theme(fig2, 'light');   % MATLAB otherwise follows the system's dark mode
 fig2.Position = [100, 100, 800, 600];
 hold on; grid on; box on;
 

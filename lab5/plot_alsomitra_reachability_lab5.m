@@ -59,6 +59,7 @@ end
 
 % ---- Figure: whole flight (left) and the end of the flight (right) ----
 fig = figure('Visible', 'off', 'Position', [100, 100, 1400, 560]);
+theme(fig, 'light');   % MATLAB otherwise follows the system's dark mode
 tiledlayout(1, 2, 'TileSpacing', 'compact');
 allTubes = union(tubes{1}, tubes{2});
 [xLim, yLim] = boundingbox(allTubes);
