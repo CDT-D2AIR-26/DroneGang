@@ -1,4 +1,5 @@
  
+import numpy as np
 import pandas as pd
 import tensorflow as tf
 from sklearn.model_selection import GroupShuffleSplit
@@ -71,6 +72,25 @@ class DataHandler:
         #     print(f"Column '{target_column}' not found in the DataFrame.")
         return self.df
 
+    @staticmethod
+    def state_groups(states, tol=1e-6):
+        """One group id per flight state (same as Lab3/drone_data.py).
+
+        Copies of the same state differ by floating-point noise (up to ~1e-9),
+        so exact matching found 39,888 "states" where there are ~3,400, and put
+        copies of one state in both train and test. Rounding has the same
+        problem at the rounding boundaries, so each column is clustered instead:
+        sorted values closer than tol count as equal.
+        """
+        ids = {}
+        for col in states.columns:
+            values = states[col].values
+            order = np.argsort(values, kind="stable")
+            cluster = np.concatenate([[0], np.cumsum(np.diff(values[order]) > tol)])
+            ids[col] = np.empty(len(values), dtype=np.int64)
+            ids[col][order] = cluster
+        return pd.DataFrame(ids).groupby(list(states.columns), sort=False).ngroup().values
+
     def prepare_datasets(
         self, target_column="target", test_size=0.1, random_state=20, batch_size=32
     ):
@@ -97,7 +117,7 @@ class DataHandler:
         # in several flights launched from different starting positions, so a
         # random row split leaks test states into training.
         state_cols = ["dv_xpdt", "dv_ypdt", "domegadt", "dthetadt"]
-        groups = self.df.groupby(state_cols, sort=False).ngroup().values
+        groups = self.state_groups(self.df[state_cols])
         splitter = GroupShuffleSplit(
             n_splits=1, test_size=test_size, random_state=random_state
         )
