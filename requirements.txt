@@ -1,10 +1,24 @@
+# Python 3.11 (Vehicle has no 3.9 build, vibecheck needs 3.10+, Marabou has no 3.12 build).
+# Install with the override file (see SETUP.md):
+#   uv pip install -r requirements.txt --override requirements-overrides.txt
 tensorflow==2.18.1
 numpy<2
 scikit-learn
 scipy==1.11.4
 pandas==2.1.1
 tqdm
-onnx==1.23.2
+onnx==1.21.0
 tf2onnx==1.16.1
-protobuf==6.31.1
+# TensorFlow 2.18 needs protobuf < 6 (protobuf 6 breaks it with
+# "'MessageFactory' object has no attribute 'GetPrototype'").
+protobuf==5.29.6
 matplotlib
+ipykernel
+
+# Lab 3: verification
+vehicle_lang==0.28.0
+# Marabou has no Windows build; on Windows run Lab 3 in WSL (see SETUP.md).
+maraboupy==1.0.0; sys_platform != "win32"
+vibecheck-nn==1.1.0
+idx2numpy
+lime
