@@ -10,3 +10,6 @@ slprj/
 # MATLAB autosave and session artifacts
 *.autosave
 
+
+# Lab 5 per-slice MATLAB logs (run output)
+lab5/reach_results/logs/

@@ -1,0 +1,12 @@
+=================================================================
+  VERIFICATION VERDICT REPORT (LOCAL CORA + LAB 3 NETWORKS)      
+=================================================================
+  Property 1: Pitch in [-0.93, -0.07] rad on every simulation
+     Baseline: theta in [-14.380, 53.565] -> FAILED
+     PDT:      theta in [-0.858, -0.375] -> PASSED
+  Property 2: |x + y| <= 0.14 m (2 chord lengths) at t = 30 s on every simulation
+     Baseline: worst 1.43 m -> FAILED
+     PDT:      worst 0.83 m -> FAILED
+  Property 3: PDT simulations from the initial set inside the reach tube
+     5/5 simulated points inside -> PASSED
+=================================================================

@@ -32,9 +32,21 @@ lab5/
 ├── PRESENTATION.md                    # 15-minute slide-by-slide presentation deck (12 slides with timings)
 ├── alsomitra_glider_dynamics.m        # 6D nonlinear aerodynamic model of Alsomitra glider
 ├── run_alsomitra_local.m             # Local MATLAB script running simulations & CORA reachability
-├── lab3_models.mat                    # Weights from Lab 3 drone_model.onnx & drone_model_pdt.onnx
+├── normalise_network.py               # Colin's script: un-normalises the Lab 3 ONNX models for CORA
+├── denormalise_lab3_models.m          # Runs normalise_network.py at the start of every CORA run
+├── load_lab3_controller.m             # Loads an un-normalised Lab 3 controller into CORA
+├── drone_model_denorm.onnx            # Lab 3 base model, un-normalised (regenerated every run)
+├── drone_model_pdt_denorm.onnx        # Lab 3 PDT model, un-normalised (regenerated every run)
+├── alsomitra_reach_slice.m            # Full-flight CORA reachability for one slice of release heights
+├── run_reach_parallel.sh              # Runs every slice for both controllers in parallel
+├── run_alsomitra_reachability.m       # Same, one slice after another inside MATLAB
+├── plot_alsomitra_reachability_lab5.m # Combines the slices into the reachable-tube figure
+├── reach_results/                     # Per-slice results (tube outline, pitch and x + y bounds)
+├── alsomitra_reach_tubes.png          # Full-flight reachable tubes, base vs PDT (like Colin's Fig. 7)
+├── alsomitra_reach_summary.txt        # Guaranteed bounds from the reachable sets
+├── alsomitra_verdicts.txt             # Verdicts computed by run_alsomitra_local.m
 ├── alsomitra_simulations_comparison.png # Flight trajectories (Baseline MSE vs Lab 3 PDT)
-├── alsomitra_reachability_local.png   # Local CORA reachable flight tube for PDT controller
+├── alsomitra_reachability_local.png   # Short (2 s) CORA reachability used for the containment check
 ├── figure_1_simulation.png            # Generated Figure 1 (ode45 point simulation)
 ├── figure_2_reachability.png          # Generated Figure 2 (CORA reachability & verification)
 ├── exp1_goal_attainment_t8.png        # Exp 1 plot: Extended horizon t=8s -> Verification PASSES

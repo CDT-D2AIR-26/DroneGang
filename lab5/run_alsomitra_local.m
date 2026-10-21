@@ -11,37 +11,13 @@ fprintf('=================================================================\n');
 fprintf('  ALSOMITRA GLIDER VERIFICATION IN CORA (USING LAB 3 NETWORKS)   \n');
 fprintf('=================================================================\n\n');
 
-%% 1. Load Lab 3 Neural Network Models & Normalization Constants
-load('lab5/lab3_models.mat');
-C_in  = C(1:6)';
-S_in  = S(1:6)';
-C_out = C(7);
-S_out = S(7);
-
-% Fold input normalization & output denormalization into native CORA layers
-% Baseline Model (MSE trained in Lab 3)
-W1_f_base = W1_base * diag(1 ./ S_in);
-b1_f_base = b1_base - W1_base * (C_in ./ S_in);
-W2_f_base = S_out * W2_base;
-b2_f_base = S_out * b2_base + C_out;
-
-nn_base = neuralNetwork({ ...
-    nnLinearLayer(W1_f_base, b1_f_base, 'dense_1'); ...
-    nnReLULayer('relu_1'); ...
-    nnLinearLayer(W2_f_base, b2_f_base, 'output_layer') ...
-});
-
-% PDT Model (Property-Driven Trained in Lab 3)
-W1_f_pdt = W1_pdt * diag(1 ./ S_in);
-b1_f_pdt = b1_pdt - W1_pdt * (C_in ./ S_in);
-W2_f_pdt = S_out * W2_pdt;
-b2_f_pdt = S_out * b2_pdt + C_out;
-
-nn_pdt = neuralNetwork({ ...
-    nnLinearLayer(W1_f_pdt, b1_f_pdt, 'dense_1'); ...
-    nnReLULayer('relu_1'); ...
-    nnLinearLayer(W2_f_pdt, b2_f_pdt, 'output_layer') ...
-});
+%% 1. Load the Lab 3 neural network controllers
+% Un-normalise the current Lab 3 models with Colin's normalise_network.py
+% (lab5/normalise_network.py): the CORA networks take the drone's state in
+% simulator units and return e_x, with the normalisation built in.
+denormalise_lab3_models();
+nn_base = load_lab3_controller('base');   % Lab 3 base model (MSE)
+nn_pdt  = load_lab3_controller('pdt');    % Lab 3 PDT model
 
 fprintf('[+] Loaded Baseline and PDT models from Lab 3.\n');
 
@@ -57,6 +33,10 @@ fprintf('--- Running Experiment 1: Closed-Loop Flight Simulations ---\n');
 initial_altitudes = [0.10, 0.15, 0.20, 0.25, 0.30]; % release heights in meters
 l_chord = 0.07;
 tFinal = 30.0; % Extended simulation horizon (full stable glide flight)
+% Goal corridor: Colin's |x + y| <= 2, where the model's positions are in chord
+% lengths (0.07 m), so the corridor is +/- 2 * 0.07 = 0.14 m in the plots below.
+% (An earlier version used +/- 2 m, 14 times too wide.)
+corridor = 2 * l_chord;
 % Pitch and final corridor distance of every simulation, for the verdicts in section 5.
 theta_range = struct('base', [inf, -inf], 'pdt', [inf, -inf]);
 corridor_end = struct('base', [], 'pdt', []);
@@ -68,8 +48,8 @@ fig1.Position = [100, 100, 1200, 500];
 subplot(1, 2, 1); hold on; grid on; box on;
 x_target = linspace(0, 4.0, 200);
 plot(x_target, -x_target, 'k--', 'LineWidth', 2.0, 'DisplayName', 'Desired Glide (y = -x)');
-fill([x_target, fliplr(x_target)], [-x_target - 2, fliplr(-x_target + 2)], [0.8 0.95 0.8], ...
-     'EdgeColor', 'none', 'FaceAlpha', 0.5, 'DisplayName', 'Goal Corridor (\pm 2m)');
+fill([x_target, fliplr(x_target)], [-x_target - corridor, fliplr(-x_target + corridor)], [0.8 0.95 0.8], ...
+     'EdgeColor', 'none', 'FaceAlpha', 0.5, 'DisplayName', 'Goal Corridor (\pm 0.14 m)');
 
 colors = parula(length(initial_altitudes) + 2);
 
@@ -94,8 +74,8 @@ legend('Location', 'southwest', 'FontSize', 9);
 % Subplot 2: PDT Model
 subplot(1, 2, 2); hold on; grid on; box on;
 plot(x_target, -x_target, 'k--', 'LineWidth', 2.0, 'DisplayName', 'Desired Glide (y = -x)');
-fill([x_target, fliplr(x_target)], [-x_target - 2, fliplr(-x_target + 2)], [0.8 0.95 0.8], ...
-     'EdgeColor', 'none', 'FaceAlpha', 0.5, 'DisplayName', 'Goal Corridor (\pm 2m)');
+fill([x_target, fliplr(x_target)], [-x_target - corridor, fliplr(-x_target + corridor)], [0.8 0.95 0.8], ...
+     'EdgeColor', 'none', 'FaceAlpha', 0.5, 'DisplayName', 'Goal Corridor (\pm 0.14 m)');
 
 for idx = 1:length(initial_altitudes)
     h0 = initial_altitudes(idx);
@@ -153,8 +133,8 @@ hold on; grid on; box on;
 
 % Target glide slope and goal corridor
 plot(x_target, -x_target, 'k--', 'LineWidth', 2.0, 'DisplayName', 'Desired Glide (y = -x)');
-fill([x_target, fliplr(x_target)], [-x_target - 2, fliplr(-x_target + 2)], [0.8 0.95 0.8], ...
-     'EdgeColor', 'none', 'FaceAlpha', 0.4, 'DisplayName', 'Goal Corridor (\pm 2m)');
+fill([x_target, fliplr(x_target)], [-x_target - corridor, fliplr(-x_target + corridor)], [0.8 0.95 0.8], ...
+     'EdgeColor', 'none', 'FaceAlpha', 0.4, 'DisplayName', 'Goal Corridor (\pm 0.14 m)');
 
 % Plot initial release box
 fill([-0.05, 0.05, 0.05, -0.05], [0.19, 0.19, 0.21, 0.21], [0.9 0.9 0.9], ...
@@ -177,7 +157,7 @@ title('CORA Reachable Flight Tube: Alsomitra Drone with Lab 3 PDT Controller', .
 xlabel('Horizontal Position x (m)', 'FontSize', 11);
 ylabel('Altitude y (m)', 'FontSize', 11);
 xlim([0, 4.0]); ylim([-5.0, 0.5]);
-legend('Desired Glide (y = -x)', 'Goal Corridor (\pm 2m)', 'Initial Set X_0', ...
+legend('Desired Glide (y = -x)', 'Goal Corridor (\pm 0.14 m)', 'Initial Set X_0', ...
        'Location', 'southwest', 'FontSize', 10);
 
 exportgraphics(fig2, 'lab5/alsomitra_reachability_local.png', 'Resolution', 300);
@@ -213,15 +193,20 @@ for k = 1:5
     end
 end
 
-fprintf('=================================================================\n');
-fprintf('  VERIFICATION VERDICT REPORT (LOCAL CORA + LAB 3 NETWORKS)      \n');
-fprintf('=================================================================\n');
-fprintf('  Property 1: Pitch in [-0.93, -0.07] rad on every simulation\n');
-fprintf('     Baseline: theta in [%.3f, %.3f] -> %s\n', theta_range.base, verdict{pitch_ok(theta_range.base) + 1});
-fprintf('     PDT:      theta in [%.3f, %.3f] -> %s\n', theta_range.pdt, verdict{pitch_ok(theta_range.pdt) + 1});
-fprintf('  Property 2: |y - (-x)| <= 2 m at t = %.0f s on every simulation\n', tFinal);
-fprintf('     Baseline: worst %.2f m -> %s\n', max(corridor_end.base), verdict{(max(corridor_end.base) <= 2) + 1});
-fprintf('     PDT:      worst %.2f m -> %s\n', max(corridor_end.pdt), verdict{(max(corridor_end.pdt) <= 2) + 1});
-fprintf('  Property 3: PDT simulations from the initial set inside the reach tube\n');
-fprintf('     %d/%d simulated points inside -> %s\n', n_inside, n_points, verdict{(n_points > 0 && n_inside == n_points) + 1});
-fprintf('=================================================================\n');
+% Print the report and save it for the Lab 5 notebook.
+report = [ ...
+    sprintf('=================================================================\n'), ...
+    sprintf('  VERIFICATION VERDICT REPORT (LOCAL CORA + LAB 3 NETWORKS)      \n'), ...
+    sprintf('=================================================================\n'), ...
+    sprintf('  Property 1: Pitch in [-0.93, -0.07] rad on every simulation\n'), ...
+    sprintf('     Baseline: theta in [%.3f, %.3f] -> %s\n', theta_range.base, verdict{pitch_ok(theta_range.base) + 1}), ...
+    sprintf('     PDT:      theta in [%.3f, %.3f] -> %s\n', theta_range.pdt, verdict{pitch_ok(theta_range.pdt) + 1}), ...
+    sprintf('  Property 2: |x + y| <= %.2f m (2 chord lengths) at t = %.0f s on every simulation\n', corridor, tFinal), ...
+    sprintf('     Baseline: worst %.2f m -> %s\n', max(corridor_end.base), verdict{(max(corridor_end.base) <= corridor) + 1}), ...
+    sprintf('     PDT:      worst %.2f m -> %s\n', max(corridor_end.pdt), verdict{(max(corridor_end.pdt) <= corridor) + 1}), ...
+    sprintf('  Property 3: PDT simulations from the initial set inside the reach tube\n'), ...
+    sprintf('     %d/%d simulated points inside -> %s\n', n_inside, n_points, verdict{(n_points > 0 && n_inside == n_points) + 1}), ...
+    sprintf('=================================================================\n'), ...
+];
+fprintf('%s', report);
+fid = fopen('lab5/alsomitra_verdicts.txt', 'w'); fprintf(fid, '%s', report); fclose(fid);
