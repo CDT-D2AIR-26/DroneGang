@@ -4,6 +4,7 @@
 tensorflow==2.18.1
 numpy<2
 scikit-learn
+# Lab 3's exact verifier (exact_bounds.py) uses scipy.optimize.milp (HiGHS), in scipy 1.9+.
 scipy==1.11.4
 pandas==2.1.1
 tqdm
@@ -14,6 +15,8 @@ tf2onnx==1.16.1
 protobuf==5.29.6
 matplotlib
 ipykernel
+# Runs a notebook from the command line: jupyter execute --inplace Lab3/DroneLab3.ipynb
+nbclient
 
 # Lab 3: verification
 vehicle_lang==0.28.0
