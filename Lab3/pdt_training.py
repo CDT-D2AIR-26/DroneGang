@@ -27,7 +27,8 @@ from vehicle_lang.error import VehicleInternalError
 from vehicle_lang.loss._tensorflow._builtins import TensorFlowBuiltins
 from vehicle_lang.loss._tensorflow.samplers import TensorFlowSampler
 
-from drone_data import load_splits
+from drone_data import load_splits, pid_split
+from exact_bounds import ReluNet, SUM_XY, above, below, p3_box, solve_many
 
 HERE = Path(__file__).resolve().parent
 
@@ -35,7 +36,9 @@ parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.R
 parser.add_argument("--epochs", type=int, default=30, help="PDT epochs (all training data each epoch)")
 parser.add_argument("--alpha", type=float, default=0.8, help="weight on MSE; (1 - alpha) on the property losses")
 parser.add_argument("--lr", type=float, default=3e-4, help="PDT learning rate")
-parser.add_argument("--ystar", type=float, default=0.12, help="distance from the line x + y = 1 for properties 1-3")
+parser.add_argument("--ystar", type=float, default=0.11,
+                    help="distance from the line x + y = 1 for properties 1-3 (the notebook's value: the "
+                         "strictest no training row breaks, with the DAgger rows)")
 parser.add_argument("--limit-above", type=float, default=0.5,
                     help="property 1 in training: far above the line -> e_x >= this (Colin's property: 0.5; "
                          "his envelope: 0.95)")
@@ -47,6 +50,19 @@ parser.add_argument("--delta", type=float, default=0.1, help="allowed output cha
 parser.add_argument("--search", choices=["local", "box", "mixed"], default="box",
                     help="where to look for states breaking properties 1-2: near real flight states, "
                          "anywhere in the valid input box (what Marabou checks), or half of each")
+parser.add_argument("--start", choices=["base", "envelope-examples"], default="base",
+                    help="model PDT starts from: the base model, or the envelope-examples model (Lab 3's 4th "
+                         "experiment), whose extra far-above / far-below examples are then kept in PDT's data")
+parser.add_argument("--start-out", default=None, help="also save the starting model as ONNX to this path")
+parser.add_argument("--pid-labels", choices=["as-recorded", "decision"], default="decision",
+                    help="labels of Colin's PID flights (see drone_data.load_pid_flights); the notebook uses decision")
+parser.add_argument("--no-dagger", dest="dagger", action="store_false",
+                    help="leave out the DAgger rows (dagger.py), which the notebook uses")
+parser.add_argument("--p3-certified", type=float, default=0.0,
+                    help="weight of a certified (interval-bound) loss for property 3 over its whole region; 0 = off")
+parser.add_argument("--counterexamples-every", type=int, default=0,
+                    help="every N epochs, compute each property's exact worst state (exact_bounds.py) and "
+                         "train on it from then on; 0 = off")
 parser.add_argument("--out", default=str(HERE / "drone_model_pdt.onnx"), help="ONNX output path")
 parser.add_argument("--plot", default=str(HERE / "pdt_true_vs_predicted.png"), help="true vs predicted plot path")
 args = parser.parse_args()
@@ -115,7 +131,7 @@ class BatchedFGSMSampler(TensorFlowSampler):
 # -----------------------------------------------------------------------------
 # Data and base model (same settings as train_and_save.py and the notebook)
 # -----------------------------------------------------------------------------
-X_train, y_train, X_val, y_val, X_test, y_test = load_splits()
+X_train, y_train, X_val, y_val, X_test, y_test = load_splits(pid_labels=args.pid_labels, dagger=args.dagger)
 
 
 def get_model(input_size):
@@ -133,15 +149,41 @@ def metrics(model, x, y):
     return pred, dict(MSE=mean_squared_error(y, pred), MAE=mean_absolute_error(y, pred), R2=r2_score(y, pred))
 
 
-print("Training the base model (300 epochs)...")
+if args.start == "envelope-examples":
+    # Same as the notebook's envelope-examples model: real flight states copied to
+    # random positions far above the line (x + y >= 1 + margin, label 1) or far
+    # below it (x + y <= 1 - margin, label 0). margin = 0.15 is the smallest
+    # distance the data never breaks, so these labels agree with every real row.
+    envelope_margin = 0.15
+    rng = np.random.default_rng(42)
+
+    def random_positions(n, above):
+        out = np.empty((0, 2), dtype="float32")
+        while len(out) < n:
+            p = rng.uniform(0, 1, (2 * n + 10, 2)).astype("float32")
+            s = p.sum(axis=1)
+            out = np.vstack([out, p[s >= 1 + envelope_margin] if above else p[s <= 1 - envelope_margin]])
+        return out[:n]
+
+    X_extra = X_train[rng.integers(0, len(X_train), len(X_train))].copy()
+    is_above = rng.random(len(X_extra)) < 0.5
+    X_extra[is_above, 4:] = random_positions(is_above.sum(), above=True)
+    X_extra[~is_above, 4:] = random_positions((~is_above).sum(), above=False)
+    order = rng.permutation(2 * len(X_train))
+    X_fit = np.concatenate([X_train, X_extra])[order]
+    y_fit = np.concatenate([y_train, is_above.astype("float32")])[order]
+else:
+    X_fit, y_fit = X_train, y_train
+
+print(f"Training the {args.start} model (300 epochs)...")
 start = time.time()
-train_dataset = (tf.data.Dataset.from_tensor_slices((X_train, y_train))
-                 .shuffle(buffer_size=1024).batch(256).prefetch(tf.data.AUTOTUNE))
+train_dataset = (tf.data.Dataset.from_tensor_slices((X_fit, y_fit))
+                 .shuffle(buffer_size=8192).batch(256).prefetch(tf.data.AUTOTUNE))
 model_base = get_model(X_train.shape[1])
 model_base.compile(optimizer=tf.keras.optimizers.Adam(), loss="mse")
 model_base.fit(train_dataset, epochs=300, verbose=0)
 _, base_metrics = metrics(model_base, X_test, y_test)
-print(f"Base model ({time.time() - start:.0f}s): " + ", ".join(f"{k}={v:.4f}" for k, v in base_metrics.items()))
+print(f"Starting model ({args.start}, {time.time() - start:.0f}s): " + ", ".join(f"{k}={v:.4f}" for k, v in base_metrics.items()))
 
 # -----------------------------------------------------------------------------
 # Property-driven training
@@ -180,8 +222,9 @@ def model_wrapper(x):
 optimizer_pdt = tf.keras.optimizers.Adam(learning_rate=args.lr)
 mse_loss_fn = tf.keras.losses.MeanSquaredError()
 pdt_batch_size = 64
-train_dataset_pdt = (tf.data.Dataset.from_tensor_slices((X_train, y_train))
-                     .shuffle(1024, seed=42).batch(pdt_batch_size, drop_remainder=True)
+# PDT keeps the starting model's data (with the envelope examples, if any).
+train_dataset_pdt = (tf.data.Dataset.from_tensor_slices((X_fit, y_fit))
+                     .shuffle(8192, seed=42).batch(pdt_batch_size, drop_remainder=True)
                      .prefetch(tf.data.AUTOTUNE))
 
 # The additive QLL "and" is a soft maximum, (1/p) log(e^(p a) + e^(p b)), which
@@ -250,6 +293,93 @@ def find_violating_states(prop_loss_fn, x_batch, region):
     return states
 
 
+# Counterexample-guided training. The gradient search above finds violations near
+# its random starts; the worst violations of these networks sit in corners of the
+# input box it rarely reaches (property 3 reached e_x = 1.7 where it must stay
+# below 1.1). Every few epochs the exact solver finds each property's worst state
+# for the current network; it and a few slightly shifted copies go into a fixed
+# pool per property, which the property losses also train on from then on.
+COUNTEREXAMPLES = args.counterexamples_every > 0
+CEX_SLOTS, CEX_COPIES, CEX_TIME_LIMIT = 64, 8, 120
+_cex_rng = np.random.default_rng(42)
+# Until the first round, each pool holds random states of its region.
+cex_pools = {region: tf.Variable(into_region(tf.constant(_cex_rng.uniform(0, 1, (CEX_SLOTS, 6)), tf.float32), region),
+                                 trainable=False) for region in ("above", "below", "near")}
+cex_next = {region: 0 for region in cex_pools}
+
+
+def add_counterexample(region, x):
+    jitter = _cex_rng.normal(0.0, 0.01, (CEX_COPIES, 6)) * (np.arange(CEX_COPIES)[:, None] > 0)   # copy 0 exact
+    pts = into_region(tf.constant(np.clip(x[None] + jitter, 0, 1), tf.float32), region).numpy()
+    pool = cex_pools[region].numpy()
+    pool[(cex_next[region] + np.arange(CEX_COPIES)) % CEX_SLOTS] = pts
+    cex_pools[region].assign(pool)
+    cex_next[region] = (cex_next[region] + CEX_COPIES) % CEX_SLOTS
+
+
+def exact_worst_cases(add=True):
+    """Exact worst state of each property at ystar for the current network; adds the violating ones."""
+    start = time.time()
+    W = [w.astype(float) for w in model_pdt.get_weights()]
+    net = ReluNet([(W[0], W[1]), (W[2], W[3])])
+    lo3, hi3 = p3_box()
+    band = [(SUM_XY, 1 - args.ystar, 1 + args.ystar)]
+    p1, p2, p3lo, p3hi = solve_many([(net, "min", None, None, above(1 + args.ystar), CEX_TIME_LIMIT),
+                                     (net, "max", None, None, below(1 - args.ystar), CEX_TIME_LIMIT),
+                                     (net, "min", lo3, hi3, band, CEX_TIME_LIMIT),
+                                     (net, "max", lo3, hi3, band, CEX_TIME_LIMIT)], isolated=True)
+    broken = [("above", p1, p1.value < args.limit_above), ("below", p2, p2.value > args.limit_below),
+              ("near", p3lo, p3lo.value < -0.1), ("near", p3hi, p3hi.value > 1.1)]
+    if add:
+        for region, r, bad in broken:
+            if bad:
+                add_counterexample(region, r.x)
+    print(f"  exact worst cases at ystar {args.ystar}: P1 min e_x {p1.bound:.3f} (needs >= {args.limit_above}), "
+          f"P2 max e_x {p2.bound:.3f} (needs <= {args.limit_below}), P3 e_x in [{p3lo.bound:.3f}, {p3hi.bound:.3f}] "
+          f"(needs [-0.1, 1.1]); {sum(b for *_, b in broken)} broken; {time.time() - start:.0f}s")
+    return not any(b for *_, b in broken) and p1.optimal and p2.optimal and p3lo.optimal and p3hi.optimal
+
+
+# Certified training for property 3 (--p3-certified). Its region (pitch band, near
+# the line, any velocities and spin) is cut into small boxes; interval arithmetic
+# gives a sound lower and upper bound of the network's output over each box. A box
+# whose bounds leave [-0.1, 1.1] adds to the loss. When no box does, property 3 is
+# proved for the whole region (interval bounds never under-estimate), with no
+# corner left unchecked, unlike the sampled search above.
+P3_BINS, P3_MARGIN = 8, 0.02
+
+
+def p3_boxes(ystar, bins=P3_BINS):
+    edges = np.linspace(0, 1, bins + 1)
+    motion = np.array(np.meshgrid(*[np.arange(bins)] * 3, indexing="ij")).reshape(3, -1).T   # vx, vy, omega bins
+    cells = [(i, j) for i in range(bins) for j in range(bins)
+             if edges[i] + edges[j] <= 1 + ystar and edges[i + 1] + edges[j + 1] >= 1 - ystar]   # (x, y) cells on the band
+    lo, hi = [], []
+    for i, j in cells:
+        for m in motion:
+            lo.append([edges[m[0]], edges[m[1]], edges[m[2]], P3_THETA[0], edges[i], edges[j]])
+            hi.append([edges[m[0] + 1], edges[m[1] + 1], edges[m[2] + 1], P3_THETA[1], edges[i + 1], edges[j + 1]])
+    return tf.constant(lo, tf.float32), tf.constant(hi, tf.float32)
+
+
+P3_LO, P3_HI = p3_boxes(args.ystar)
+
+
+def interval_bounds(model, lo, hi):
+    """Sound output bounds of a Dense-ReLU-Dense model over each box [lo, hi]."""
+    (W1, b1), (W2, b2) = [(layer.kernel, layer.bias) for layer in model.layers]
+    centre, radius = (lo + hi) / 2, (hi - lo) / 2
+    z_c, z_r = centre @ W1 + b1, radius @ tf.abs(W1)
+    h_lo, h_hi = tf.nn.relu(z_c - z_r), tf.nn.relu(z_c + z_r)
+    o_c, o_r = (h_lo + h_hi) / 2 @ W2 + b2, (h_hi - h_lo) / 2 @ tf.abs(W2)
+    return o_c - o_r, o_c + o_r
+
+
+def p3_certified_loss(model):
+    lo, hi = interval_bounds(model, P3_LO, P3_HI)
+    return tf.reduce_mean(tf.nn.relu(-0.1 + P3_MARGIN - lo) + tf.nn.relu(hi - 1.1 + P3_MARGIN))
+
+
 @tf.function
 def pdt_train_step(x_batch, y_batch):
     p1_states = find_violating_states(prop1_loss_fn, x_batch, "above")   # far above -> pitch down
@@ -263,6 +393,13 @@ def pdt_train_step(x_batch, y_batch):
         l_p1 = property_loss(prop1_loss_fn(**common, ystar=args.ystar, trainingStates=p1_states, **PROP_PARAMS["above"]))
         l_p2 = property_loss(prop2_loss_fn(**common, ystar=args.ystar, trainingStates=p2_states, **PROP_PARAMS["below"]))
         l_p3 = property_loss(prop3_loss_fn(**common, ystar=args.ystar, trainingStates=p3_states))
+        if COUNTEREXAMPLES:
+            pool = dict(n=CEX_SLOTS, model=model_wrapper, ystar=args.ystar)
+            l_p1 += property_loss(prop1_loss_fn(**pool, trainingStates=cex_pools["above"], **PROP_PARAMS["above"]))
+            l_p2 += property_loss(prop2_loss_fn(**pool, trainingStates=cex_pools["below"], **PROP_PARAMS["below"]))
+            l_p3 += property_loss(prop3_loss_fn(**pool, trainingStates=cex_pools["near"]))
+        if args.p3_certified > 0:
+            l_p3 += args.p3_certified * p3_certified_loss(model_pdt)
         constraint_loss = l_robust + l_p1 + l_p2 + l_p3
         total_loss = args.alpha * mse_loss + (1 - args.alpha) * constraint_loss
     grads = tape.gradient(total_loss, model_pdt.trainable_weights)
@@ -297,15 +434,28 @@ for epoch in range(args.epochs):
     mse, rob, p1, p2, p3 = totals / steps
     _, val = metrics(model_pdt, X_val, y_val)
     v1, v2, v3 = box_violations(model_pdt)
+    if args.p3_certified > 0:
+        lo, hi = interval_bounds(model_pdt, P3_LO, P3_HI)
+        bad = float(tf.reduce_mean(tf.cast((lo < -0.1) | (hi > 1.1), tf.float32)))
+        print(f"  property 3 interval bounds over {len(P3_LO)} boxes: e_x in [{float(tf.reduce_min(lo)):.3f}, "
+              f"{float(tf.reduce_max(hi)):.3f}], {bad:.1%} of boxes outside [-0.1, 1.1]")
     print(f"Epoch {epoch + 1}/{args.epochs}: MSE={mse:.5f}, Robust={rob - ROBUST_FLOOR:.4f} (above floor), "
           f"P1={p1:.4f}, P2={p2:.4f}, P3={p3:.4f}, P1/P2/P3 violated on {v1:.1%}/{v2:.1%}/{v3:.1%} of random region states, "
           f"Val MAE={val['MAE']:.4f}, Val R2={val['R2']:.4f}, Time={time.time() - start:.1f}s")
+    if COUNTEREXAMPLES and (epoch + 1) % args.counterexamples_every == 0 and epoch + 1 < args.epochs:
+        exact_worst_cases()
+
+if COUNTEREXAMPLES:
+    print("Final exact check:")
+    exact_worst_cases(add=False)
 
 # -----------------------------------------------------------------------------
 # Evaluation, plot and export
 # -----------------------------------------------------------------------------
 y_pred, pdt_metrics = metrics(model_pdt, X_test, y_test)
 print("PDT model (test): " + ", ".join(f"{k}={v:.4f}" for k, v in pdt_metrics.items()))
+_, pid_metrics = metrics(model_pdt, *pid_split("test"))
+print("PDT model (held-out PID flights): " + ", ".join(f"{k}={v:.4f}" for k, v in pid_metrics.items()))
 
 plt.figure(figsize=(7, 7))
 plt.scatter(y_test, y_pred, alpha=0.35, s=10, color="royalblue", label="PDT predictions (clipped to [0, 1])")
@@ -325,3 +475,7 @@ onnx_spec = (tf.TensorSpec((None, 6), tf.float32, name="input"),)
 forward = tf.function(lambda x: model_pdt(x), input_signature=onnx_spec)
 tf2onnx.convert.from_function(forward, input_signature=onnx_spec, opset=13, output_path=args.out)
 print(f"Saved {args.out}")
+if args.start_out:
+    forward_start = tf.function(lambda x: model_base(x), input_signature=onnx_spec)
+    tf2onnx.convert.from_function(forward_start, input_signature=onnx_spec, opset=13, output_path=args.start_out)
+    print(f"Saved {args.start_out}")

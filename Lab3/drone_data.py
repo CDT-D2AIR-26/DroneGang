@@ -15,6 +15,9 @@ REPO = Path(__file__).resolve().parent.parent
 CSV_PATH = REPO / "python_training" / "data" / "Training_Data_Normalised.csv"
 PID_CSV_PATH = REPO / "python_training" / "data" / "Training_Data_680.csv"
 NORMALISATION_CSV = REPO / "matlab_simulation" / "data" / "Normalisation_Constants.csv"
+# States the network itself flew through, labelled with Colin's PID (Lab3/dagger.py).
+DAGGER_CSV_PATH = REPO / "python_training" / "data" / "DAgger_Rows.csv"
+DAGGER_REPEATS = 3
 
 # Colin's PID flights (see python_training/data/README_Training_Data_680.md):
 # 17 flights x 40 control steps, released at 0.10-0.30 m in 12.5 mm steps.
@@ -72,17 +75,37 @@ def load_dataframe():
     return pd.read_csv(CSV_PATH)
 
 
-def load_pid_flights():
+def pid_decision_labels(raw):
+    """The command Colin's PID gives at each row's own state, from the error column.
+
+    His simulation (Alsomitra_Control_Simulation.m) stores the state AFTER each 0.5 s step
+    with the command used DURING it, which the PID computed from the state before: each
+    recorded label lags its state by one step (alsomitra_sim.py reproduces his rows this
+    way). The PID is e_x = 0.19 + 0.05 e - 0.5 (e_previous - e), clipped to [0.181, 0.193],
+    so its command at a row's own state follows from that row's error e and the one before.
+    raw: (flights, steps, 8) in physical units; returns (flights, steps) labels.
+    """
+    err = raw[:, :, 6]
+    previous = np.concatenate([np.zeros((len(raw), 1)), err[:, :-1]], axis=1)   # error 0 at release
+    return np.clip(0.19 + 0.05 * err - 0.5 * (previous - err), 0.181, 0.193)
+
+
+def load_pid_flights(labels="as-recorded"):
     """Colin's PID flights, normalised: float32 array of shape (17, 40, 7)
-    with the 6 inputs and e_x (his error column is dropped)."""
-    raw = np.loadtxt(PID_CSV_PATH, delimiter=",")[:, [0, 1, 2, 3, 4, 5, 7]]
+    with the 6 inputs and e_x (his error column is dropped).
+    labels: "as-recorded" (each lags its state by one step, see pid_decision_labels)
+    or "decision" (the PID's command at the row's own state)."""
+    raw = np.loadtxt(PID_CSV_PATH, delimiter=",").reshape(PID_FLIGHTS, PID_STEPS, 8)
+    if labels == "decision":
+        raw[:, :, 7] = pid_decision_labels(raw)
+    raw = raw[:, :, [0, 1, 2, 3, 4, 5, 7]]
     centre, scale = np.loadtxt(NORMALISATION_CSV, delimiter=",")
-    return ((raw - centre) / scale).astype("float32").reshape(PID_FLIGHTS, PID_STEPS, 7)
+    return ((raw - centre) / scale).astype("float32")
 
 
-def pid_split(name):
+def pid_split(name, labels="as-recorded"):
     """Normalised (X, y) of the PID flights in the 'train', 'val' or 'test' split."""
-    flights = load_pid_flights()
+    flights = load_pid_flights(labels)
     held = set(PID_TEST_FLIGHTS) | set(PID_VAL_FLIGHTS)
     index = {"test": PID_TEST_FLIGHTS, "val": PID_VAL_FLIGHTS,
              "train": [i for i in range(PID_FLIGHTS) if i not in held]}[name]
@@ -90,7 +113,15 @@ def pid_split(name):
     return rows[:, :6], rows[:, 6]
 
 
-def load_splits(test_size=0.2, val_size=0.2, random_state=42, pid=True):
+def load_dagger_rows():
+    """Normalised (X, y) of the DAgger rows (same 8 columns as Training_Data_680.csv)."""
+    raw = np.loadtxt(DAGGER_CSV_PATH, delimiter=",")[:, [0, 1, 2, 3, 4, 5, 7]]
+    centre, scale = np.loadtxt(NORMALISATION_CSV, delimiter=",")
+    rows = ((raw - centre) / scale).astype("float32")
+    return rows[:, :6], rows[:, 6]
+
+
+def load_splits(test_size=0.2, val_size=0.2, random_state=42, pid=True, pid_labels="as-recorded", dagger=False):
     """Return float32 (X_train, y_train, X_val, y_val, X_test, y_test).
 
     The 60k dataset is split grouped by flight state (vx, vy, omega, theta):
@@ -101,6 +132,8 @@ def load_splits(test_size=0.2, val_size=0.2, random_state=42, pid=True):
     With pid=True (the default), Colin's PID flights are added by whole flight:
     training flights (repeated PID_TRAIN_REPEATS times) to train, the others to
     validation and test. Use pid_split('test') to score the PID flights alone.
+    pid_labels: see load_pid_flights. dagger=True also adds the DAgger rows to training
+    (DAGGER_REPEATS copies); they come from flights released at the training flights' heights.
     """
     df = load_dataframe()
     X = df[FEATURE_NAMES].values.astype("float32")
@@ -116,14 +149,19 @@ def load_splits(test_size=0.2, val_size=0.2, random_state=42, pid=True):
     assert not np.isin(groups[test_idx], groups[train_idx]).any(), "test states leaked into training"
     splits = [X[train_idx], y[train_idx], X[val_idx], y[val_idx], X[test_idx], y[test_idx]]
     if pid:
-        Xp, yp = pid_split("train")
+        Xp, yp = pid_split("train", pid_labels)
         splits[0] = np.concatenate([splits[0]] + [Xp] * PID_TRAIN_REPEATS)
         splits[1] = np.concatenate([splits[1]] + [yp] * PID_TRAIN_REPEATS)
         for i, name in ((2, "val"), (4, "test")):
-            Xp, yp = pid_split(name)
+            Xp, yp = pid_split(name, pid_labels)
             splits[i] = np.concatenate([splits[i], Xp])
             splits[i + 1] = np.concatenate([splits[i + 1], yp])
-        # The PID rows were appended as one block. A small shuffle buffer (the
+    if dagger:
+        Xd, yd = load_dagger_rows()
+        splits[0] = np.concatenate([splits[0]] + [Xd] * DAGGER_REPEATS)
+        splits[1] = np.concatenate([splits[1]] + [yd] * DAGGER_REPEATS)
+    if pid or dagger:
+        # The extra rows were appended as one block. A small shuffle buffer (the
         # notebook uses 1024) then serves them together at the end of every epoch,
         # and the final weights over-fit them: the base model fell from R2 0.998
         # to 0.949 on the 60k test set. Shuffle the training rows once here.
