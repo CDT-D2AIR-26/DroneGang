@@ -102,14 +102,15 @@ fprintf('[+] Saved simulation comparison plot to lab5/alsomitra_simulations_comp
 %% 4. Experiment 2: CORA Continuous Reachability Analysis
 fprintf('--- Running Experiment 2: CORA Reachability Analysis ---\n');
 
-% Set up reachability options
-options.timeStep = 0.05;
+% Set up reachability options: the same as the full-flight slices
+% (alsomitra_reach_slice.m, Colin's settings). Coarser settings (time step
+% 0.05 s, 4 Taylor terms, zonotope order 20) let the sets explode at the
+% first step for the retrained PDT network.
+options.timeStep = 0.02;
 options.alg = 'lin';
 options.tensorOrder = 2;
-options.taylorTerms = 4;
-options.zonotopeOrder = 20;
-options.intermediateOrder = 20;
-options.errorOrder = 10;
+options.taylorTerms = 50;
+options.zonotopeOrder = 100;
 options.nn = struct();
 options.evParams = struct();
 
@@ -125,7 +126,9 @@ params_reach.R0 = polyZonotope(interval( ...
 fprintf('Propagating CORA reachable tube for PDT neural network controller...\n');
 tic;
 R_pdt = reach(sys_pdt, params_reach, options);
-fprintf('[+] PDT Reachability completed in %.2f s (%d sets computed).\n', toc, length(R_pdt));
+reach_end = R_pdt(end).timePoint.time{end};
+reach_done = abs(reach_end - params_reach.tFinal) < 1e-6;
+fprintf('[+] PDT Reachability reached t = %.2f of %.2f s in %.2f s.\n', reach_end, params_reach.tFinal, toc);
 
 % Plot Reachability Sets
 fig2 = figure('Visible', 'off');
@@ -170,11 +173,16 @@ fprintf('[+] Saved reachability plot to lab5/alsomitra_reachability_local.png\n\
 % not proofs). Property 3 checks that simulations started INSIDE the
 % reachability initial set are inside the reachable sets' interval hulls at
 % each time point CORA returns (a point outside the hull is certainly outside
-% the set). No checked points counts as not passed.
+% the set). No checked points, or sets that exploded before tFinal, count as
+% not passed: a check against an exploded set proves nothing.
 pitch_ok = @(r) r(1) >= -0.93 && r(2) <= -0.07;
 verdict = {'FAILED', 'PASSED'};
 
 n_inside = 0; n_points = 0;
+% The simulations come from an ODE solver (errors ~1e-5 here), while the sets
+% start as thin as the initial box (zero width in most states): a point that
+% misses a set by less than sim_tol is solver round-off, not a hole in the set.
+sim_tol = 1e-4;
 rng(0);
 for k = 1:5
     y0 = y_center + (2 * rand - 1) * w;
@@ -183,15 +191,18 @@ for k = 1:5
     [t, x_traj] = simulate(sys_pdt, params_sim);
     [t, keep] = unique(t(:));
     x_traj = x_traj(:, keep);
-    for j = 1:length(R_pdt.timePoint.set)
-        tj = R_pdt.timePoint.time{j};
-        if tj < t(1) || tj > t(end)
-            continue;
+    % CORA returns one reachSet per control step of the closed loop.
+    for r = 1:length(R_pdt)
+        for j = 1:length(R_pdt(r).timePoint.set)
+            tj = R_pdt(r).timePoint.time{j};
+            if tj < t(1) || tj > t(end)
+                continue;
+            end
+            xj = interp1(t, x_traj', tj)';
+            hull = interval(R_pdt(r).timePoint.set{j});
+            n_points = n_points + 1;
+            n_inside = n_inside + contains(hull, xj, 'exact', sim_tol);
         end
-        xj = interp1(t, x_traj', tj)';
-        hull = interval(R_pdt.timePoint.set{j});
-        n_points = n_points + 1;
-        n_inside = n_inside + contains(hull, xj, 'exact', 1e-9);
     end
 end
 
@@ -207,7 +218,8 @@ report = [ ...
     sprintf('     Baseline: worst %.2f m -> %s\n', max(corridor_end.base), verdict{(max(corridor_end.base) <= corridor) + 1}), ...
     sprintf('     PDT:      worst %.2f m -> %s\n', max(corridor_end.pdt), verdict{(max(corridor_end.pdt) <= corridor) + 1}), ...
     sprintf('  Property 3: PDT simulations from the initial set inside the reach tube\n'), ...
-    sprintf('     %d/%d simulated points inside -> %s\n', n_inside, n_points, verdict{(n_points > 0 && n_inside == n_points) + 1}), ...
+    sprintf('     reach tube up to t = %.2f of %.2f s; %d/%d simulated points inside -> %s\n', reach_end, ...
+            params_reach.tFinal, n_inside, n_points, verdict{(reach_done && n_points > 0 && n_inside == n_points) + 1}), ...
     sprintf('=================================================================\n'), ...
 ];
 fprintf('%s', report);
