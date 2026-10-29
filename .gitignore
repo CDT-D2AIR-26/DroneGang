@@ -13,3 +13,10 @@ slprj/
 
 # Lab 5 per-slice MATLAB logs (run output)
 lab5/reach_results/logs/
+
+# Vehicle's compiled specifications (rebuilt from the .vcl files when needed)
+*.vclo
+
+# Python virtual environments
+.venv/
+testenv/

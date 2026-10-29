@@ -1,127 +1,100 @@
 # DroneGang
-F21ZK - Group Coursework
 
-Based on [ckessler2/SAIV_2025_Alsomitra](https://github.com/ckessler2/SAIV_2025_Alsomitra).
+F21ZK group coursework (Heriot-Watt). Across Labs 2-5 we re-implement Colin Kessler's case study
+[Neural Network Verification for Gliding Drone Control](https://link.springer.com/chapter/10.1007/978-3-031-99991-8_9)
+(SAIV 2025; code: [ckessler2/SAIV_2025_Alsomitra](https://github.com/ckessler2/SAIV_2025_Alsomitra)):
+train a neural-network controller for a small gliding drone inspired by *Alsomitra macrocarpa* seeds,
+prove properties of the network, and check whole flights with reachability analysis.
 
----
+The controller reads the drone's state (`vx, vy, omega, theta, x, y`) and sets `e_x`, the position of
+its centre of mass, which pitches it up or down. Its goal is to glide along a target line.
 
-# SAIV_2025_Alsomitra
-Codebase for [Neural Network Verification for Gliding Drone Control: A Case Study](https://link.springer.com/chapter/10.1007/978-3-031-99991-8_9)
+## Where to start
 
-This folder contains scripts to train and verify a neural network control system for a small bio-inspired gliding drone, actuated by changing the position of the centre of mass (CoM), using behaviour cloning. The drone is based on gliding seeds of _Alsomitra macrocarpa_ and modelled with a quasi-steady 2D aerodynamic model for falling plates with a displaced CoM.
+| | |
+|---|---|
+| Set up Python, Vehicle, Marabou | [SETUP.md](SETUP.md) |
+| Lab 3: training and verifying the networks | [Lab3/DroneLab3.ipynb](Lab3/DroneLab3.ipynb) (contents table at the top) |
+| Lab 5: reachability of whole flights in CORA | [lab5/Alsomitra_Verification_Lab5.ipynb](lab5/Alsomitra_Verification_Lab5.ipynb) |
+| The synthetic DAgger training rows, and how to check them | [python_training/data/README_DAgger_Rows.md](python_training/data/README_DAgger_Rows.md) |
 
-<p align="center">
-  <img src="Figures/Render_Diagram_1.png" width="100%" />
-</p>
+## Current results
 
-# Overview
-**System requirements**
-- MATLAB R2024a - for system simulation and reachability verification (CORA v2025.1.0)
-- Python 3.9 - for network training and `.onnx` manipulation
-- Vehicle/Marabou - for network verification
+From one training run (28 Oct 2026, commit `126b99b`). Property results vary between training runs.
 
-**Repository layout**
-- `python_training/` - train regression networks, export `.onnx` models, and prepare verification data
-- `vehicle_verification/` - Vehicle specifications, verification models, IDX data, and outputs
-- `matlab_simulation/` - MATLAB simulations used to generate the training data
-- `cora_reachability/` - CORA reachability experiments
-- `docs/` - paper and slides
-- `Figures/` - figure assets for documentation and the paper
+**Lab 3.** Properties 1-2 give the critical `y*`: the smallest distance from the target line at
+which the property is proved, lower is better. They are measured from `x + y = 1` in normalised units
+(the line Colin asked us to use), and in brackets in Colin's paper units (chord lengths from `y = -x`).
+"-" means not proved at any distance. Property 3 fails for every model. The distance from the line is
+the mean after 20 s, from 4 held-out release heights, released at pitch 0 / -0.45 rad.
 
-# Part 1 - Generating Data in MATLAB
+| Model | Test R² | Property 1 (pitch down far above) | Property 2 (pitch up far below) | Distance from the line at 20 s |
+|---|---|---|---|---|
+| Base | 0.9965 | - | - | 0.008 / 0.029 m |
+| Adversarial | 0.980 | - | - | 0.034 / 0.100 m |
+| Position-aware | 0.911 | - | 0.85 (35) | 0.059 / 0.163 m |
+| Envelope examples | 0.995 | - | 1.0 (40) | 0.004 / 0.020 m |
+| PDT | 0.974 | 0.4 (19) | - | 0.028 / 0.094 m |
+| PDT + envelope examples | 0.990 | 0.45 (23) | - | 0.000 / 0.077 m |
+| Colin's PID controller | | | | 0.004 / 0.001 m |
 
-The first step in the full workflow is to run a set of drone simulations in MATLAB in order to generate training data. This code works with MATLAB R2024a - **if the `.onnx` converter causes issues, I suggest using MATLAB Online**. Start by cloning this repository and adding **all folders and subfolders** to the MATLAB path.
+For comparison, Colin's paper (Table 1) proves property 1 from 27 chord lengths at best. Its property 2
+value, 42, is beyond the edge of the input range (41.2 chord lengths below the line), so no input
+qualifies and nothing is proved there.
 
-You can run the control simulations with the following command, where the inputs are the controller NN (not used in this case), the plot title, and the NN controller switch (set to `false`, since we are using a PID controller).
+**Lab 5.** CORA, with Colin's settings, on the base and PDT networks released at 0.10-0.30 m: every
+flight is guaranteed to end within +0.1 to +2.7 cm (base) and +1.1 to +5.6 cm (PDT) of the line at
+20 s. Colin's goal is within 14 cm. In simulations, both networks briefly pitch past -0.93 rad after
+release, outside the pitch band.
 
-```matlab
-Alsomitra_Control_Simulation(fullfile("python_training","models","Baseline.onnx"),"PID Controller",false)
-```
+## Repository layout
 
-This generates a plot of simulation traces which should follow the target trajectory, and a dataset in `.csv` and `.mat` formats under `matlab_simulation/data/` (`Training_Data.csv` and `Training_Data.mat`).
+| Folder | What it holds | From |
+|---|---|---|
+| `Lab2/` | Lab 2: the data, base and adversarial training (`DroneLab2.ipynb`), and the course's MNIST example (`CV.ipynb`) | us |
+| `Lab3/` | Lab 3 (and workbook Lab 4): training, property-driven training, DAgger, verification with Vehicle, Marabou, vibecheck and an exact solver (`exact_bounds.py`), closed-loop flights (`alsomitra_sim.py`), the trained models (`.onnx`) and checks against Colin's code (`check_dagger_rows.m`, `check_sim_vs_colin.py`) | us |
+| `lab5/` | Lab 5: CORA reachability on the Lab 3 networks (`Alsomitra_Verification_Lab5.ipynb`, `alsomitra_reach_slice.m`, `run_reach_parallel.sh`), plus the workbook's own exercises (mass-spring-damper, car, zonotope demo) and an earlier notebook (`DroneLab5.ipynb`) | us |
+| `python_training/` | Colin's training code, models and data, plus his PID flights and our DAgger rows in `data/` | Colin, with changes (below) |
+| `matlab_simulation/` | Colin's MATLAB drone model, PID simulation and normalisation constants | Colin |
+| `vehicle_verification/` | Colin's Vehicle specifications and the models from his paper | Colin |
+| `cora_reachability/` | Colin's CORA scripts and figures | Colin |
+| `docs/`, `Figures/` | Colin's paper, slides and figures, and his [original README](docs/SAIV_README.md) | Colin |
 
-The training simulations run for 20 seconds with a control frequency of 0.5 s, and since we record the system states and controller output for each control action, this gives 40 data points per trajectory - for a total of 360 data points. Each data point consists of 6 system states, which serve as NN inputs, and a controller output, which our NN will try to predict.
+Branches: `main` is the current work. `lab3-experimental` holds Aymon's earlier version of Lab 3,
+kept as he left it.
 
-However, for effective adversarial training, this data needs to be normalised between 0 and 1. This is achieved with a min-max normalisation script (`matlab_simulation/Normalise_Data.m`), generating an equivalent normalised dataset (`Training_Data_Normalised.csv` and `Training_Data_Normalised.mat`) in `python_training/data/`. Switching between normalised and system values is a core limitation of this work.
+## What is Colin's and what we changed
 
-# Part 2 - NN Training in Python
+Colin's repository was copied in by the first commit (`e4d4f08`, 23 Sep 2026). Checked on 29 Oct 2026,
+every copied file is still identical to his except these:
 
-Create a Python 3.9 environment, then install the required packages with:
+- `python_training/data/Training_Data_Normalised.csv` was replaced (`7e8c5b2`) by the filtered 60k
+  dataset Colin sent us (his `Training_Data_3.csv`, from his improved controller). The file of this
+  name in his repository has 360 rows.
+- `python_training/models/final_base_model_norm.onnx` and `final_adversarial_model_0.005.onnx` were
+  overwritten in the same commit. They match no version in Colin's repositories, so they are not his
+  models. Labs 3 and 5 do not use them.
+- `python_training/data_handler.py` and `Export_IDX.py`: the data split is grouped by flight state, so
+  copies of a test state cannot leak into training.
 
-```bash
-pip install -r requirements.txt
-```
+Added to Colin's folders:
 
-The Python training workflow is organised as follows:
-- `python_training/data/` - normalised training data and test arrays
-- `python_training/models/` - exported `.onnx` models
-- `python_training/main.py` - main training entry point
-- `python_training/data_handler.py` - loads the `.csv` data and creates training/test splits
-- `python_training/model_builder.py` - defines the regression network architecture
-- `python_training/adversarial_trainer.py` - contains both the baseline training loop and the adversarial training loop
-- `python_training/evaluator.py` and `python_training/evaluator2.py` - plot and report regression metrics
+- `python_training/data/Training_Data_680.csv`: Colin's 17 PID flights, identical to
+  `Alsomitra_NNCS/Training_Data_680.csv` in his PhD repository.
+  [README](python_training/data/README_Training_Data_680.md).
+- `python_training/data/DAgger_Rows.csv`: synthetic rows made by us (`Lab3/dagger.py`), checked
+  against Colin's own MATLAB model by `Lab3/check_dagger_rows.m`.
+  [README](python_training/data/README_DAgger_Rows.md).
 
-The training script is `python_training/main.py`, and it generates NNs in `.onnx` format under `python_training/models/`. The baseline model is trained as a regression network on the normalised dataset to predict the controller output from the 6 system states. The adversarial model is trained on perturbed examples generated in an epsilon-ball around the training data, which is the key robust-training step in the paper.
+Our versions of Colin's code in our own folders:
 
-I used the Spyder IDE during developement, which exposes all plots, variables etc. To train a baseline network only, run:
+- `lab5/normalise_network.py`: his `python_training/normalise_network.py`, reading the tensor names
+  from the model and converting both Lab 3 networks.
+- `lab5/alsomitra_glider_dynamics.m`: his drone model `nondimfreelyfallingplate3.m` for angles of
+  attack between -90° and 0, the same case his CORA model `nondimfreelyfallingplate3_reduced.m` uses.
+  `Lab3/alsomitra_sim.py` is a Python port of it, with his PID.
+- `Lab3/robustness.vcl`: the properties of his `vehicle_verification/property_verification/Alsomitra.vcl`,
+  written around the line `x + y = 1`.
 
-```bash
-python python_training/main.py --mode baseline
-```
-
-To train an adversarial network with a specific epsilon value, run:
-
-```bash
-python python_training/main.py --mode adversarial --epsilon 0.005
-```
-
-To train both the baseline and adversarial models together for comparison, run:
-
-```bash
-python python_training/main.py --mode both --epsilon 0.005
-```
-
-Bear in mind that the adversarial controllers will not work properly in simulation because they are trained on normalised data. I solve this by adding an extra layer to the network's input and output when it is in `.onnx` format to **normalise the input and denormalise the output**. The script is called `python_training/normalise_network.py`, and requires 2 things to be implemented:
-
-- The NN to be used (`model_path`) and the output name.
-- The normalisation constants `Cs` and `Ss`. These are generated when you normalise the data with `Normalise_Data.m`, so you can copy them from the MATLAB workspace.
-
-`python_training/Export_IDX.py` converts the normalised training data into IDX format for Vehicle.
-
-# Part 3 - Verification in Vehicle
-
-The relevant files are:
-- `vehicle_verification/property_verification/` - global properties and associated models/data
-- `vehicle_verification/property_verification_2/` - additional verification experiments
-- `vehicle_verification/data/` - shared IDX datasets
-- `vehicle_verification/results/` - verification outputs
-
-The Vehicle specifications cover:
-- global properties relating the controller output to the desired trajectory
-- local robustness properties over epsilon-balls around training data
-
-# Part 4 - Running Inference / Simulations in MATLAB
-
-Once trained, you can import the network back into MATLAB to test regression accuracy and control performance. The NN controller functions as a drop-in replacement for the PID code in the initial simulations, so simulations are run similarly to before:
-
-```matlab
-Alsomitra_Control_Simulation(fullfile("cora_reachability","Reachability","base_model_denorm.onnx"),"NN Controller",true)
-```
-
-Another script compares the regression performance over the training dataset for multiple networks: `matlab_simulation/Check_NN_Accuracy.m`.
-
-<p align="center">
-  <img src="Figures/fig_5.svg" width="50%" />
-</p>
-
-# Part 5 - Reachability with CORA (MATLAB)
-
-The reachability workflow is kept in `cora_reachability/` as part of the full case-study workflow described in the paper.
-
-# Further Background
-
-The repository also includes:
-- `docs/paper/` - manuscript sources and PDF
-- `docs/slides/` - presentation slides
-
-If you want the broader context for the case study, start with the paper in `docs/paper/`.
+Generated files (`__pycache__`, Vehicle's `.vclo` caches, virtual environments, CORA logs) are not
+tracked.
