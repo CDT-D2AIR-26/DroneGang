@@ -25,7 +25,10 @@ for tag in $TAGS; do
     echo "$tag $k"
   done
 done | xargs -P "$JOBS" -n 2 sh -c '
-  "$0" -batch "addpath('"'"'lab5'"'"'); alsomitra_reach_slice('"'"'$1'"'"', $2, '"$SLICES"', '"$TFINAL"')" \
-    > "lab5/reach_results/logs/$1_$2.log" 2>&1 \
-    && grep "slice" "lab5/reach_results/logs/$1_$2.log" || echo "$1 slice $2 FAILED (see lab5/reach_results/logs/$1_$2.log)"
+  tag=$1 k=$2 log="lab5/reach_results/logs/$1_$2.log"
+  # A failed slice must not leave the previous run of it in place for the plot to pick up.
+  rm -f "lab5/reach_results/reach_${tag}_$k.mat"
+  run() { "$0" -batch "addpath('"'"'lab5'"'"'); alsomitra_reach_slice('"'"'$tag'"'"', $k, '"$SLICES"', '"$TFINAL"')" > "$log" 2>&1; }
+  # With many MATLABs starting at once, its licence service can refuse one (error 5006): retry once.
+  { run || run; } && grep "slice" "$log" || echo "$tag slice $k FAILED (see $log)"
 ' "$MATLAB"
