@@ -22,17 +22,37 @@ actually flown). Made with the PID flights' labels re-aligned the same way
 
 Why it is used: a network trained only on the expert's flights drifts in closed loop,
 reaching states the expert never visited. Mean distance from the line y = -x (the PID's
-goal) at 20 s, over the 4 held-out release heights, released at pitch 0 / -0.45 rad
-(Lab 3 notebook, Step 11):
+goal) at 20 s, over the 4 held-out release heights:
 
-| | Lab 3 data | with DAgger rows |
+| | released at pitch 0 | at -0.45 rad |
 |---|---|---|
-| base network | 0.07 / 0.26 m | 0.004 / 0.018 m |
-| PDT network | 0.16 / 0.26 m | 0.023 / 0.044 m |
-| Colin's PID | | 0.004 / 0.001 m |
+| base network, Lab 3 data only (`dagger.py`, round 0) | 0.04 m | 0.35 m |
+| base network, with the DAgger rows (`dagger.py`, round 3) | 0.01 m | 0.03 m |
+| Lab 3 notebook base network (Step 11) | 0.008 m | 0.029 m |
+| Lab 3 notebook PDT network (Step 11) | 0.028 m | 0.094 m |
+| Colin's PID (Step 11) | 0.004 m | 0.001 m |
 
-The PDT network trained with them proves property 1 from ystar 0.35 and property 2 from
-0.95 (x + y = 1, normalised; exact_bounds.py and Marabou agree); without them, 0.5 and 0.45.
+The PDT network trained with them proves property 1 from ystar 0.4 (x + y = 1, normalised;
+exact_bounds.py and Marabou agree); property 2 is not proved at any ystar. This varies
+between training runs: two runs before the drag fix proved property 2 from 0.95 and 0.4.
+
+How to check these rows (they are synthetic, so check them against Colin's own code):
+
+- `Lab3/check_dagger_rows.m` uses only his MATLAB. Run it from the repository root with
+  `matlab -batch "addpath('Lab3'); check_dagger_rows"`; it takes a few minutes. It:
+  - replays every step of every flight through his `nondimfreelyfallingplate3.m`, the model
+    whose output is `Training_Data_680.csv`, and requires some legal actuator command to
+    reach the next row;
+  - checks every label against his PID;
+  - checks that the flights start from his release state at the training heights only;
+  - runs a tamper test, which changing one stored value by 0.01 must fail.
+- `Lab3/check_sim_vs_colin.py` flies `alsomitra_sim.py` from the release heights of his 17
+  recorded flights and compares every row (within 0.01 mm).
+
+An earlier version of these rows, and `lab5/alsomitra_glider_dynamics.m`, had the stalled
+drag term as `sin(alpha^2)` instead of his `sin(alpha)^2`. The difference only showed past
+the stall angle, in the first second after release (up to 0.02 in one step per flight).
+Both are fixed, and the rows were regenerated.
 
 Label timing in `Training_Data_680.csv`: `Alsomitra_Control_Simulation.m` stores the
 state after each 0.5 s step with the command used during it, computed from the state

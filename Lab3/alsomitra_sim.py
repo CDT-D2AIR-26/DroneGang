@@ -1,7 +1,9 @@
 """Closed-loop flights of the Alsomitra drone in Python, with Colin's PID or a Lab 3 network.
 
-The dynamics are lab5/alsomitra_glider_dynamics.m (Colin's nondimfreelyfallingplate6.m)
-plus his error state: a look-ahead distance from the line y = -x, in metres. The PID and
+The dynamics are lab5/alsomitra_glider_dynamics.m, which for these flights (angle of attack
+between -90 and 0 degrees) is Colin's nondimfreelyfallingplate3.m, the model behind his PID
+flights in Training_Data_680.csv: it reproduces them to within 0.1 mm (check_sim_vs_colin.py).
+Plus his error state: a look-ahead distance from the line y = -x, in metres. The PID and
 the flight loop follow his Alsomitra_Control_Simulation.m (phd repo, Alsomitra_NNCS):
 40 control steps of 0.5 s (20 s), e_x = 0.19 + 0.05 error - 0.5 (change in error),
 clipped to the actuator limits [0.181, 0.193].
@@ -38,7 +40,7 @@ def dynamics(state, e_x):
     alpha = np.arctan(v_yp / v_xp) if abs(v_xp) > 1e-6 else 0.0
     F = (1.0 - np.tanh((-alpha - alpha0) / delta)) / 2.0
     C_L = -(F * C_L1 * np.sin(-alpha) + (1.0 - F) * C_L2 * np.sin(2.0 * (-alpha)))
-    C_D = F * (C_D0 + C_D1 * np.sin(alpha ** 2)) + (1.0 - F) * C_D_pi_2 * np.sin(alpha ** 2)
+    C_D = F * (C_D0 + C_D1 * np.sin(alpha ** 2)) + (1.0 - F) * C_D_pi_2 * np.sin(alpha) ** 2
     eps = F * (C_0_CP - C_1_CP * alpha ** 2) + (1.0 - F) * C_2_CP * (1.0 + alpha / (np.pi / 2.0))
     v_rel = np.sqrt(v_xp ** 2 + (v_yp - omega * e_x) ** 2)
     L_Tx = (2.0 / np.pi) * C_L * v_rel * (v_yp - omega * e_x)
