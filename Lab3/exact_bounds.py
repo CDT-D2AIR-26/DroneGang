@@ -20,11 +20,6 @@ constraints, e.g. x + y >= 1 + ystar.
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 import multiprocessing as mp
-import os
-import pickle
-import subprocess
-import sys
-import tempfile
 import time
 
 import numpy as np
@@ -36,6 +31,9 @@ from scipy.optimize import Bounds, LinearConstraint, milp
 P3_THETA = (0.19154150355108912, 0.2503992623516354)
 SUM_XY = np.array([0, 0, 0, 0, 1, 1], float)   # coefficients of x + y
 TOL = 1e-6                                      # solver tolerance when comparing with a limit
+# Seconds per solve. A solve that runs out keeps its proven bound, which is safe but may be
+# loose, so a property it does not prove there is "not decided", not failed.
+TIME_LIMIT = 700
 
 
 class ReluNet:
@@ -81,7 +79,7 @@ class Extreme:
     seconds: float
 
 
-def output_extreme(net, sense, lo=None, hi=None, linear=(), time_limit=600):
+def output_extreme(net, sense, lo=None, hi=None, linear=(), time_limit=TIME_LIMIT):
     """Smallest (sense="min") or largest ("max") output over {lo <= x <= hi} and each linear
     constraint (coeffs, low, high), meaning low <= coeffs . x <= high. None if the region is empty."""
     t0 = time.time()
@@ -191,61 +189,16 @@ def _solve(args):
     return output_extreme(net, sense, lo, hi, linear, *time_limit)
 
 
-def solve_many(jobs, workers=None, isolated=False):
+def solve_many(jobs, workers=None):
     """Run output_extreme for many (network or onnx_path, sense, lo, hi, linear[, time_limit])
     jobs in parallel processes.
 
-    Worker processes are started fresh ("spawn") and re-import the calling script. That is
-    fine from a notebook or a script with an `if __name__ == "__main__"` guard; from a script
-    that does its work at import time (pdt_training.py), pass isolated=True to solve in a
-    separate Python process instead.
+    Worker processes are started fresh ("spawn") and re-import the calling script, so call
+    this from a notebook or from a script with an `if __name__ == "__main__"` guard.
     """
     workers = workers or max(1, mp.cpu_count() - 2)
-    if isolated:
-        with tempfile.TemporaryDirectory() as d:
-            src, dst = os.path.join(d, "jobs.pkl"), os.path.join(d, "results.pkl")
-            with open(src, "wb") as f:
-                pickle.dump((jobs, workers), f)
-            subprocess.run([sys.executable, "-c", "import sys, exact_bounds; exact_bounds._solve_file(*sys.argv[1:])",
-                            src, dst], check=True, cwd=os.path.dirname(os.path.abspath(__file__)))
-            with open(dst, "rb") as f:
-                return pickle.load(f)
     with ProcessPoolExecutor(min(workers, len(jobs)), mp_context=mp.get_context("spawn")) as pool:
         return list(pool.map(_solve, jobs))
-
-
-def _solve_file(src, dst):
-    with open(src, "rb") as f:
-        jobs, workers = pickle.load(f)
-    with open(dst, "wb") as f:
-        pickle.dump(solve_many(jobs, workers), f)
-
-
-def property_jobs(path, ystar_values, extra=()):
-    """Jobs for Colin's three properties at each ystar; extra = more linear constraints (e.g. realistic states)."""
-    jobs = []
-    for y in ystar_values:
-        jobs.append((path, "min", None, None, above(1 + y) + list(extra)))                  # P1: e_x >= 0.5
-        jobs.append((path, "max", None, None, below(1 - y) + list(extra)))                  # P2: e_x <= 0.5
-        lo, hi = p3_box()
-        band = [(SUM_XY, 1 - y, 1 + y)] + list(extra)
-        jobs.append((path, "min", lo, hi, band))                                             # P3: e_x >= -0.1
-        jobs.append((path, "max", lo, hi, band))                                             # P3: e_x <= 1.1
-    return jobs
-
-
-def property_verdicts(ystar_values, results):
-    """{ystar: {"property1": (proved, bound), ...}} from property_jobs results (same order)."""
-    out = {}
-    for i, y in enumerate(ystar_values):
-        p1, p2, p3lo, p3hi = results[4 * i:4 * i + 4]
-        out[y] = {
-            "property1": (p1 is None or p1.bound >= 0.5 - TOL, None if p1 is None else p1.bound),
-            "property2": (p2 is None or p2.bound <= 0.5 + TOL, None if p2 is None else p2.bound),
-            "property3": ((p3lo is None or p3lo.bound >= -0.1 - TOL) and (p3hi is None or p3hi.bound <= 1.1 + TOL),
-                          None if p3lo is None else (p3lo.bound, p3hi.bound)),
-        }
-    return out
 
 
 def critical_ystar(verdicts):
@@ -278,21 +231,48 @@ def envelope_limits(thresholds_above, thresholds_below, results):
 
 # ---- critical ystar by bisection ----------------------------------------------------------
 
-def property_holds(net, prop, ystar, extra=(), time_limit=600):
-    """(holds, proven bound) for one of Colin's properties at ystar, exactly."""
+def property_holds(net, prop, ystar, extra=(), time_limit=TIME_LIMIT):
+    """(holds, proven bound, decided) for one of Colin's properties at ystar, exactly.
+    decided is False when the property is not proved and the solve that would break it ran
+    out of time: its bound may be loose, so the property may still hold there."""
     if prop == "property1":
         r = output_extreme(net, "min", linear=above(1 + ystar) + list(extra), time_limit=time_limit)
-        return (r is None or r.bound >= 0.5 - TOL), None if r is None else r.bound
+        holds = r is None or r.bound >= 0.5 - TOL
+        return holds, None if r is None else r.bound, holds or r.optimal
     if prop == "property2":
         r = output_extreme(net, "max", linear=below(1 - ystar) + list(extra), time_limit=time_limit)
-        return (r is None or r.bound <= 0.5 + TOL), None if r is None else r.bound
+        holds = r is None or r.bound <= 0.5 + TOL
+        return holds, None if r is None else r.bound, holds or r.optimal
     lo, hi = p3_box()
     band = [(SUM_XY, 1 - ystar, 1 + ystar)] + list(extra)
     rlo = output_extreme(net, "min", lo, hi, band, time_limit)
     rhi = output_extreme(net, "max", lo, hi, band, time_limit)
     if rlo is None:
-        return True, None
-    return (rlo.bound >= -0.1 - TOL and rhi.bound <= 1.1 + TOL), (rlo.bound, rhi.bound)
+        return True, None, True
+    low_ok, high_ok = rlo.bound >= -0.1 - TOL, rhi.bound <= 1.1 + TOL
+    decided = (low_ok and high_ok) or (not low_ok and rlo.optimal) or (not high_ok and rhi.optimal)
+    return low_ok and high_ok, (rlo.bound, rhi.bound), decided
+
+
+COUNTEREXAMPLE_SLACK = 1e-4
+
+
+def breaks_property(net, prop, ystar, x, tol=TOL, slack=COUNTEREXAMPLE_SLACK):
+    """Whether input x (a verifier's counterexample) is in the property's region at ystar and
+    breaks it, on the network itself. Returns (breaks, e_x).
+
+    The verifiers' queries are non-strict (property 2's asks for e_x >= 0.5, as Vehicle
+    writes it for Marabou), and a solver often stops exactly on the limit; slack accepts
+    those. A counterexample well on the safe side of the limit is false."""
+    x = np.asarray(x, float)
+    e, s = float(net(x)[0]), x[4] + x[5]
+    lo, hi = p3_box() if prop == "property3" else (np.zeros(6), np.ones(6))
+    in_box = bool((x >= lo - tol).all() and (x <= hi + tol).all())
+    if prop == "property1":
+        return in_box and s >= 1 + ystar - tol and e <= 0.5 + slack, e
+    if prop == "property2":
+        return in_box and s <= 1 - ystar + tol and e >= 0.5 - slack, e
+    return in_box and abs(s - 1) <= ystar + tol and (e <= -0.1 + slack or e >= 1.1 - slack), e
 
 
 def critical_ystar_search(args):
@@ -302,7 +282,8 @@ def critical_ystar_search(args):
     they hold at every larger one (critical = smallest proved). Property 3's region grows
     with ystar (critical = largest proved). Either way the proved values form one block,
     so a bisection over the grid finds the boundary with ~log2(len(grid)) exact solves.
-    Returns (critical ystar or "failed", {ystar: (holds, bound)} for the values solved).
+    A value not decided in time counts as not proved, so the result never overstates.
+    Returns (critical ystar or "failed", {ystar: (holds, bound, decided)} for the values solved).
     """
     net, prop, grid, extra = args
     net = net if isinstance(net, ReluNet) else ReluNet.from_onnx(net)
