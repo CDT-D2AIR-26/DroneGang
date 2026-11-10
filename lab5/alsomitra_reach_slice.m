@@ -20,6 +20,7 @@ if ischar(nSlices), nSlices = str2double(nSlices); end
 if ischar(tFinal), tFinal = str2double(tFinal); end
 
 here = fileparts(mfilename('fullpath'));
+evalc('setup_cora');   % put CORA on the path (its toolbox report would fill every slice log)
 nn = load_lab3_controller(tag);
 
 % CORA writes generated derivative files named after the dynamics function,
