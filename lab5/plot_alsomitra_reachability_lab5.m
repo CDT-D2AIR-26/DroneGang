@@ -58,7 +58,8 @@ for c = 1:2
 end
 
 % ---- Figure: whole flight (left) and the end of the flight (right) ----
-fig = figure('Visible', 'off', 'Position', [100, 100, 1400, 560]);
+% Both panels use equal axis scales, so the figure is shaped close to their content.
+fig = figure('Visible', 'off', 'Position', [100, 100, 1200, 700]);
 theme(fig, 'light');   % MATLAB otherwise follows the system's dark mode
 tiledlayout(1, 2, 'TileSpacing', 'compact');
 allTubes = union(tubes{1}, tubes{2});
@@ -69,7 +70,7 @@ V = allTubes.Vertices; V = V(~any(isnan(V), 2) & V(:, 1) >= zoomX(1), :);
 zoomY = [min([V(:, 2); -zoomX(2) - yStar * chord]), max([V(:, 2); -zoomX(1) + yStar * chord])] + [-0.03, 0.03];
 labels = arrayfun(@(c) sprintf('%s: sets up to t = %.1f s', names(c), reached(c)), 1:2, 'UniformOutput', false);
 for panel = 1:2
-    nexttile; hold on; box on; grid on;
+    ax(panel) = nexttile; hold on; box on; grid on;
     xs = linspace(-1, 10, 200);
     h(1) = plot(xs, -xs, 'k--', 'LineWidth', 1.2);
     plot(xs, -xs + yStar * chord, 'k:', 'LineWidth', 1.0);
@@ -82,14 +83,18 @@ for panel = 1:2
     if panel == 1
         xlim([0, xLim(2) + 0.05]); ylim([yLim(1) - 0.05, max(yLim(2), 0) + 0.05]);
         title('CORA reachable sets, release heights 0.10-0.30 m');
+        h1 = h;   % this panel's handles, for its legend
     else
         xlim(zoomX); ylim(zoomY);
         title('Far end of the reachable sets');
     end
     xlabel('x (m)'); ylabel('y (m)');
 end
-legend(h, ["Target trajectory (y = -x)", sprintf('Target region (|x + y| \\leq %g chord lengths)', yStar), ...
-           string(labels)], 'Location', 'southoutside', 'NumColumns', 2);
+% One legend, one column, no box, in the first panel's empty lower-left corner.
+% Without a display, MATLAB can measure text at the wrong size: a two-column legend
+% overlapped, and a box need not fit its text.
+legend(ax(1), h1, ["Target trajectory (y = -x)", sprintf('Target region (|x + y| \\leq %g chord lengths)', yStar), ...
+                   string(labels)], 'Location', 'southwest', 'Box', 'off');
 exportgraphics(fig, fullfile('lab5', 'alsomitra_reach_tubes.png'), 'Resolution', 200);
 
 report = sprintf('%s\n', "FULL-FLIGHT REACHABILITY (CORA, guaranteed bounds)", summary);

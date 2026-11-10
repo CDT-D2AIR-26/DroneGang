@@ -3,10 +3,10 @@
 =================================================================
   Property 1: Pitch in [-0.93, -0.07] rad on every simulation
      Baseline: theta in [-0.997, -0.450] -> FAILED
-     PDT:      theta in [-0.991, -0.450] -> FAILED
+     PDT:      theta in [-0.986, -0.450] -> FAILED
   Property 2: |x + y| <= 0.14 m (2 chord lengths) at t = 30 s on every simulation
      Baseline: worst 0.02 m -> PASSED
-     PDT:      worst 0.10 m -> PASSED
+     PDT:      worst 0.17 m -> FAILED
   Property 3: PDT simulations from the initial set inside the reach tube
      reach tube up to t = 2.00 of 2.00 s; 520/520 simulated points inside -> PASSED
 =================================================================

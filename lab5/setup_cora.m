@@ -49,6 +49,14 @@ if exist(thirdparty_path, 'dir')
     fprintf('[+] Added third-party toolboxes (YALMIP, SeDuMi) from: %s\n', thirdparty_path);
 end
 
+% CORA vendors gptips2, whose extract.m shadows MATLAB's string extract() and makes
+% MATLAB's graphics start-up fail at the first figure (text in figures is then laid
+% out wrongly). Only CORA's nonlinearARX identification uses it, so remove it again.
+gptips_path = fullfile(cora_path, 'global', 'thirdparty', 'gptips2');
+if exist(gptips_path, 'dir')
+    rmpath(genpath(gptips_path));
+end
+
 % Add current lab directory
 addpath(fileparts(mfilename('fullpath')));
 

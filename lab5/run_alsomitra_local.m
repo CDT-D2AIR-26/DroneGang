@@ -68,9 +68,9 @@ for idx = 1:length(initial_altitudes)
 end
 title('Baseline NN Controller (Lab 3 MSE)', 'FontSize', 12, 'FontWeight', 'bold');
 xlabel('Horizontal Position x (m)', 'FontSize', 11);
-ylabel('Altitude y (m)', 'FontSize', 11);
+top_ylabel('Altitude y (m)');
 xlim([0, 4.0]); ylim([-5.0, 0.5]);
-legend('Location', 'southwest', 'FontSize', 9);
+legend('Location', 'southwest', 'Box', 'off', 'FontSize', 9);
 
 % Subplot 2: PDT Model
 subplot(1, 2, 2); hold on; grid on; box on;
@@ -92,11 +92,11 @@ for idx = 1:length(initial_altitudes)
 end
 title('Property-Driven Trained (PDT) NN (Lab 3)', 'FontSize', 12, 'FontWeight', 'bold');
 xlabel('Horizontal Position x (m)', 'FontSize', 11);
-ylabel('Altitude y (m)', 'FontSize', 11);
+top_ylabel('Altitude y (m)');
 xlim([0, 4.0]); ylim([-5.0, 0.5]);
-legend('Location', 'southwest', 'FontSize', 9);
+legend('Location', 'southwest', 'Box', 'off', 'FontSize', 9);
 
-exportgraphics(fig1, 'lab5/alsomitra_simulations_comparison.png', 'Resolution', 300);
+exportgraphics(fig1,'lab5/alsomitra_simulations_comparison.png', 'Resolution', 200);
 fprintf('[+] Saved simulation comparison plot to lab5/alsomitra_simulations_comparison.png\n\n');
 
 %% 4. Experiment 2: CORA Continuous Reachability Analysis
@@ -130,43 +130,6 @@ reach_end = R_pdt(end).timePoint.time{end};
 reach_done = abs(reach_end - params_reach.tFinal) < 1e-6;
 fprintf('[+] PDT Reachability reached t = %.2f of %.2f s in %.2f s.\n', reach_end, params_reach.tFinal, toc);
 
-% Plot Reachability Sets
-fig2 = figure('Visible', 'off');
-theme(fig2, 'light');   % MATLAB otherwise follows the system's dark mode
-fig2.Position = [100, 100, 800, 600];
-hold on; grid on; box on;
-
-% Target glide slope and goal corridor
-plot(x_target, -x_target, 'k--', 'LineWidth', 2.0, 'DisplayName', 'Desired Glide (y = -x)');
-fill([x_target, fliplr(x_target)], [-x_target - corridor, fliplr(-x_target + corridor)], [0.8 0.95 0.8], ...
-     'EdgeColor', 'none', 'FaceAlpha', 0.4, 'DisplayName', 'Goal Corridor (\pm 0.14 m)');
-
-% Plot initial release box
-fill([-0.05, 0.05, 0.05, -0.05], [0.19, 0.19, 0.21, 0.21], [0.9 0.9 0.9], ...
-     'EdgeColor', 'k', 'LineWidth', 1.2, 'DisplayName', 'Initial Set X_0 (Slice)');
-
-% Plot reachable sets using CORA reachSet plot method
-plot(R_pdt, [5, 6], 'FaceColor', [0.1, 0.45, 0.85], 'FaceAlpha', 0.35);
-
-% Plot sample simulated trajectories (full duration)
-for idx = 1:length(initial_altitudes)
-    params_sim.tFinal = tFinal;
-    params_sim.x0 = [1; 0; 0; -0.45; 0; initial_altitudes(idx) / l_chord];
-    [t, x_traj] = simulate(sys_pdt, params_sim);
-    plot(x_traj(5, :)*l_chord, x_traj(6, :)*l_chord, 'Color', [0.8 0.1 0.1], ...
-         'LineWidth', 1.2, 'HandleVisibility', 'off');
-end
-
-title('CORA Reachable Flight Tube: Alsomitra Drone with Lab 3 PDT Controller', ...
-      'FontSize', 12, 'FontWeight', 'bold');
-xlabel('Horizontal Position x (m)', 'FontSize', 11);
-ylabel('Altitude y (m)', 'FontSize', 11);
-xlim([0, 4.0]); ylim([-5.0, 0.5]);
-legend('Desired Glide (y = -x)', 'Goal Corridor (\pm 0.14 m)', 'Initial Set X_0', ...
-       'Location', 'southwest', 'FontSize', 10);
-
-exportgraphics(fig2, 'lab5/alsomitra_reachability_local.png', 'Resolution', 300);
-fprintf('[+] Saved reachability plot to lab5/alsomitra_reachability_local.png\n\n');
 
 %% 5. Verification Verdict Summary (computed from the runs above)
 % Properties 1-2 are checked on the simulations of Experiment 1 (evidence,
@@ -179,6 +142,7 @@ pitch_ok = @(r) r(1) >= -0.93 && r(2) <= -0.07;
 verdict = {'FAILED', 'PASSED'};
 
 n_inside = 0; n_points = 0;
+check_trajs = cell(1, 5);   % kept for the figure below
 % The simulations come from an ODE solver (errors ~1e-5 here), while the sets
 % start as thin as the initial box (zero width in most states): a point that
 % misses a set by less than sim_tol is solver round-off, not a hole in the set.
@@ -191,6 +155,7 @@ for k = 1:5
     [t, x_traj] = simulate(sys_pdt, params_sim);
     [t, keep] = unique(t(:));
     x_traj = x_traj(:, keep);
+    check_trajs{k} = x_traj;
     % CORA returns one reachSet per control step of the closed loop.
     for r = 1:length(R_pdt)
         for j = 1:length(R_pdt(r).timePoint.set)
@@ -205,6 +170,55 @@ for k = 1:5
         end
     end
 end
+
+% Figure: the 2 s reach tube with the simulations property 3 checks. The model
+% works in chord lengths; both are drawn in metres. The tube is only millimetres
+% wide, so the right panel enlarges the last 2 cm of the flight.
+fig2 = figure('Visible', 'off');
+theme(fig2, 'light');   % MATLAB otherwise follows the system's dark mode
+fig2.Position = [100, 100, 1200, 560];
+layout = tiledlayout(1, 2, 'TileSpacing', 'compact');
+title(layout, sprintf('PDT: CORA reach tube for the first %.0f s (release %.2f m \\pm %.0f mm, pitch -0.45 rad)', ...
+      params_reach.tFinal, y_center, 1000 * w), 'FontSize', 11);
+allx = []; ally = [];
+for k = 1:numel(check_trajs)
+    allx = [allx, check_trajs{k}(5, :) * l_chord]; ally = [ally, check_trajs{k}(6, :) * l_chord]; %#ok<AGROW>
+end
+zoomx = [max(allx) - 0.02, max(allx) + 0.003];
+zoomy = [min(ally(allx >= zoomx(1))), max(ally(allx >= zoomx(1)))] + [-0.003, 0.003];
+xs = linspace(-0.1, 1, 100);
+for panel = 1:2
+    nexttile; hold on; grid on; box on;
+    hp(1) = plot(xs, -xs, 'k--', 'LineWidth', 1.5);
+    hp(2) = fill([xs, fliplr(xs)], [-xs - corridor, fliplr(-xs + corridor)], [0.8 0.95 0.8], ...
+                 'EdgeColor', 'none', 'FaceAlpha', 0.4);
+    for r = 1:length(R_pdt)
+        for j = 1:length(R_pdt(r).timeInterval.set)
+            tube_m = l_chord * zonotope(project(R_pdt(r).timeInterval.set{j}, [5, 6]));
+            hp(3) = plot(tube_m, [1, 2], 'FaceColor', [0.1, 0.45, 0.85], 'FaceAlpha', 0.35, ...
+                         'EdgeColor', [0.1, 0.45, 0.85]);
+        end
+    end
+    for k = 1:numel(check_trajs)
+        hp(4) = plot(check_trajs{k}(5, :) * l_chord, check_trajs{k}(6, :) * l_chord, 'Color', [0.5 0 0], 'LineWidth', 0.5);
+    end
+    axis equal;
+    if panel == 1
+        xlim([min(allx) - 0.05, max(allx) + 0.05]); ylim([min(ally) - 0.05, max(ally) + 0.05]);
+        title('Whole 2 s');
+        legend(hp, {'Desired glide (y = -x)', 'Goal corridor (\pm 0.14 m)', 'Reach tube (CORA)', ...
+                    'Simulations from the slice'}, 'Location', 'northwest', 'Box', 'off', 'FontSize', 9);
+    else
+        xlim(zoomx); ylim(zoomy);
+        title('Last 2 cm, enlarged');
+    end
+    xlabel('Horizontal position x (m)', 'FontSize', 11);
+    if panel == 1
+        top_ylabel('Altitude y (m)');   % same units in both panels
+    end
+end
+exportgraphics(fig2, 'lab5/alsomitra_reachability_local.png', 'Resolution', 200);
+fprintf('[+] Saved reachability plot to lab5/alsomitra_reachability_local.png\n\n');
 
 % Print the report and save it for the Lab 5 notebook.
 report = [ ...
@@ -224,3 +238,14 @@ report = [ ...
 ];
 fprintf('%s', report);
 fid = fopen('lab5/alsomitra_verdicts.txt', 'w'); fprintf(fid, '%s', report); fclose(fid);
+
+function top_ylabel(txt)
+% Y label written across the top of the axes, left-aligned. Without a display (the
+% rig's -batch runs), MATLAB lays text out correctly only in the first figure of a
+% session; in later ones it measures text at the wrong size, so a label beside the
+% axis overlaps the tick labels and a legend box does not fit its text. For the same
+% reason the legends here have no box and sit on the left, where longer text runs into
+% empty space.
+ylabel(txt, 'FontSize', 11, 'Rotation', 0, 'Units', 'normalized', 'Position', [0, 1.01], ...
+       'HorizontalAlignment', 'left', 'VerticalAlignment', 'bottom');
+end

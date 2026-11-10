@@ -3,5 +3,5 @@ Base NN (Lab 3, MSE): 16/16 slices reached t = 20 s
    pitch while the sets are available: theta in [-0.974, 0.000] rad
    x + y at t = 20 s: [0.01, 0.38] chord lengths -> PASSED for |x + y| <= 2
 PDT NN (Lab 3): 16/16 slices reached t = 20 s
-   pitch while the sets are available: theta in [-0.971, 0.000] rad
-   x + y at t = 20 s: [0.15, 0.80] chord lengths -> PASSED for |x + y| <= 2
+   pitch while the sets are available: theta in [-0.982, 0.000] rad
+   x + y at t = 20 s: [-0.21, 0.34] chord lengths -> PASSED for |x + y| <= 2
