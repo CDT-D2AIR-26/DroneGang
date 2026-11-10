@@ -9,12 +9,14 @@ Step 6 installs `requirements.txt` with an override file (`requirements-override
 - [Windows (PowerShell)](#windows-powershell)
 - [macOS / Linux (Terminal)](#macos--linux-terminal)
 - [Using it in VS Code](#using-it-in-vs-code)
+- [Optional: α,β-CROWN](#optional-αβ-crown-lab-3s-third-verifier)
+- [Lab 5: MATLAB and CORA](#lab-5-matlab-and-cora)
 
 ---
 
 ## Windows (PowerShell)
 
-**Lab 3 note:** Marabou (one of Lab 3's two verifiers) has no Windows build. Everything else works in Windows, including Lab 3's training and its vibecheck checks; the Marabou cells print a message and skip. To run Marabou too, install WSL (`wsl --install` in an administrator PowerShell, then restart), open **Ubuntu**, and follow the [macOS / Linux](#macos--linux-terminal) steps inside it.
+**Lab 3 note:** Marabou (one of Lab 3's verifiers) has no Windows build. Everything else works in Windows, including Lab 3's training and its vibecheck checks; the Marabou cells print a message and skip. To run Marabou too, install WSL (`wsl --install` in an administrator PowerShell, then restart), open **Ubuntu**, and follow the [macOS / Linux](#macos--linux-terminal) steps inside it.
 
 **1. Install uv.** uv installs Python 3.11 for you. Skip this step if you already have uv.
 
@@ -118,7 +120,7 @@ source .venv/bin/activate
 
 Your prompt should now start with `(.venv)`.
 
-**6. Install the packages.** This takes a few minutes. On Linux this downloads the CUDA build of PyTorch (several GB, used by vibecheck); on a machine without an NVIDIA GPU you can install the smaller CPU build first with `uv pip install torch --index-url https://download.pytorch.org/whl/cpu`.
+**6. Install the packages.** This takes a few minutes. On Linux this downloads the CUDA build of PyTorch (several GB, used by vibecheck). Lab 3 runs vibecheck on the CPU, so you can install the smaller CPU build first with `uv pip install torch --index-url https://download.pytorch.org/whl/cpu`.
 
 ```bash
 uv pip install -r requirements.txt --override requirements-overrides.txt "setuptools<81"
@@ -148,6 +150,35 @@ source .venv/bin/activate
 2. Open the `DroneGang` folder.
 3. For notebooks such as `Lab2/CV.ipynb`, click **Select Kernel** (top right), choose **Python Environments**, then **.venv**.
 4. For scripts, press `Ctrl+Shift+P` (`Cmd+Shift+P` on Mac), choose **Python: Select Interpreter**, then pick **.venv**.
+
+## Optional: α,β-CROWN (Lab 3's third verifier)
+
+Lab 3 also checks its networks with [α,β-CROWN](https://github.com/Verified-Intelligence/alpha-beta-CROWN), the winner of VNN-COMP 2021-2026. It needs its own environment (PyTorch 2.11 and NumPy 2), so it lives outside this repo. Without it, Lab 3 prints a message and skips those checks. It runs on Linux, WSL or macOS, and fastest on an NVIDIA GPU.
+
+```bash
+mkdir -p ~/tools && cd ~/tools
+git clone --recursive https://github.com/Verified-Intelligence/alpha-beta-CROWN.git
+cd alpha-beta-CROWN
+uv sync --extra cu130
+```
+
+`cu130` is for an NVIDIA driver that supports CUDA 13 (`nvidia-smi` shows the version); use `cu128` or `cu126` for older drivers, or `cpu` without an NVIDIA GPU. Check that it works:
+
+```bash
+.venv/bin/python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+```
+
+Lab 3 looks for it in `~/tools/alpha-beta-CROWN`. To keep it somewhere else, set `ABCROWN_DIR` to that folder before starting Jupyter.
+
+## Lab 5: MATLAB and CORA
+
+Lab 5's reachability runs in MATLAB (we used R2026a), with:
+
+- the Symbolic Math, Optimization, and Statistics and Machine Learning toolboxes, which CORA needs;
+- the Deep Learning Toolbox and its **Deep Learning Toolbox Converter for ONNX Model Format** add-on, which CORA uses to read the Lab 3 networks;
+- [CORA](https://github.com/TUMcps/CORA) v2026.1.0. `lab5/setup_cora.m` looks for it in `~/CORA`, `~/Documents/CORA`, or a `CORA` folder next to or inside the repository, and otherwise uses a copy already on the MATLAB path.
+
+Every Lab 5 run first rebuilds the CORA versions of the Lab 3 networks with `lab5/normalise_network.py`, using the `.venv` Python, so set up the Python environment above first. `lab5/run_reach_parallel.sh` needs bash (Linux, macOS or WSL); if `matlab` is not on your `PATH`, set `MATLAB` to its full path. The commands are in Part 6 of the [Lab 5 notebook](lab5/Alsomitra_Verification_Lab5.ipynb).
 
 ## When `requirements.txt` changes
 

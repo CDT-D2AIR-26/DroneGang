@@ -66,19 +66,16 @@ lab5/
 ## 3. How to Set Up & Run CORA
 
 ### Where is CORA?
-CORA **v2026.1.0** has been downloaded and installed at:
-```bash
-/home/aymon/CORA
-```
+Install CORA **v2026.1.0** as described in [SETUP.md](../SETUP.md#lab-5-matlab-and-cora). `setup_cora` finds it in `~/CORA`, among other places.
 
 ### Running in MATLAB (Desktop / Local)
 1. Open MATLAB.
 2. In the MATLAB Command Window, run:
    ```matlab
-   cd /home/aymon/Documents/CORA_Workspace/Lab5
+   cd path/to/DroneGang/lab5
    setup_cora
    ```
-   This automatically adds `/home/aymon/CORA` and all subdirectories to your MATLAB search path and verifies toolbox dependencies.
+   This adds CORA and all its subfolders to your MATLAB search path and verifies toolbox dependencies.
 3. Run the main verification script:
    ```matlab
    mass_spring_damper_reachability
@@ -142,17 +139,17 @@ Experiment with modifying parameters in `mass_spring_damper_reachability.m` or `
 
 ## 6. CORA Manual Reference & Example Locations
 
-Refer to `docs/Cora2026Manual.pdf` and the corresponding files in `/home/aymon/CORA`:
+Refer to `docs/Cora2026Manual.pdf` and the corresponding files in your CORA folder:
 
 1. **Zonotopes (Section 2.2.1.1 & 10.1.1):**
-   - File: `/home/aymon/CORA/examples/manual/examples/set-representations/example_manual_example_zonotope.m`
+   - File: `examples/manual/examples/set-representations/example_manual_example_zonotope.m`
    - Core concepts: Minkowski sum ($Z_1 + Z_2$), linear map ($A \cdot Z$), generator reduction.
 2. **Intervals (Section 2.2.1.2):**
-   - File: `/home/aymon/CORA/examples/manual/geometric-sets/set-representations/example_zonotope_construction.m`
+   - File: `examples/manual/geometric-sets/set-representations/example_zonotope_construction.m`
 3. **Linear Systems (Section 4.2.1 & 10.3.1):**
    - Files:
      - `examples/contDynamics/linearSys/example_linear_reach_01_5dim.m`
      - `examples/contDynamics/linearSys/example_linear_reach_04_adaptive.m`
 4. **Nonlinear Dynamics & Autonomous Car (Section 4.2.6 & 10.3.3):**
-   - File: `/home/aymon/CORA/examples/contDynamics/nonlinearSys/example_nonlinear_reach_05_autonomousCar.m`
+   - File: `examples/contDynamics/nonlinearSys/example_nonlinear_reach_05_autonomousCar.m`
    - Shows how continuous reachability handles nonlinear car dynamics tracking a reference trajectory (`options.uTrans`).

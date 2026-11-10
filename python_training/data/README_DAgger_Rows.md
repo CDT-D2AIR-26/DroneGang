@@ -29,12 +29,13 @@ goal) at 20 s, over the 4 held-out release heights:
 | base network, Lab 3 data only (`dagger.py`, round 0) | 0.04 m | 0.35 m |
 | base network, with the DAgger rows (`dagger.py`, round 3) | 0.01 m | 0.03 m |
 | Lab 3 notebook base network (Step 11) | 0.008 m | 0.029 m |
-| Lab 3 notebook PDT network (Step 11) | 0.028 m | 0.094 m |
+| Lab 3 notebook PDT network (Step 11) | 0.003 m | 0.055 m |
 | Colin's PID (Step 11) | 0.004 m | 0.001 m |
 
-The PDT network trained with them proves property 1 from ystar 0.4 (x + y = 1, normalised;
-exact_bounds.py and Marabou agree); property 2 is not proved at any ystar. This varies
-between training runs: two runs before the drag fix proved property 2 from 0.95 and 0.4.
+The PDT network trained with them (towards Colin's envelope, 0.95 / 0.05) proves property 1
+from ystar 0.25 and property 2 from 0.3 (x + y = 1, normalised; exact_bounds.py and
+α,β-CROWN agree). This varies between training runs: with the same settings, three other
+seeds proved both properties from 0.2-0.3.
 
 How to check these rows (they are synthetic, so check them against Colin's own code):
 

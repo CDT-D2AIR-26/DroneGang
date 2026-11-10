@@ -1,4 +1,4 @@
-> Colin Kessler's original README from [ckessler2/SAIV_2025_Alsomitra](https://github.com/ckessler2/SAIV_2025_Alsomitra), as copied into this repository on 23 Sep 2026. Paths are relative to the repository root. For this repository's own layout, see the [main README](../README.md).
+> Colin Kessler's original README from [ckessler2/SAIV_2025_Alsomitra](https://github.com/ckessler2/SAIV_2025_Alsomitra), as copied into this repository on 23 Sep 2026. The two image paths are changed to work from this folder; the other paths are relative to the repository root. For this repository's own layout, see the [main README](../README.md).
 
 # SAIV_2025_Alsomitra
 Codebase for [Neural Network Verification for Gliding Drone Control: A Case Study](https://link.springer.com/chapter/10.1007/978-3-031-99991-8_9)
@@ -6,7 +6,7 @@ Codebase for [Neural Network Verification for Gliding Drone Control: A Case Stud
 This folder contains scripts to train and verify a neural network control system for a small bio-inspired gliding drone, actuated by changing the position of the centre of mass (CoM), using behaviour cloning. The drone is based on gliding seeds of _Alsomitra macrocarpa_ and modelled with a quasi-steady 2D aerodynamic model for falling plates with a displaced CoM.
 
 <p align="center">
-  <img src="Figures/Render_Diagram_1.png" width="100%" />
+  <img src="../Figures/Render_Diagram_1.png" width="100%" />
 </p>
 
 # Overview
@@ -106,7 +106,7 @@ Alsomitra_Control_Simulation(fullfile("cora_reachability","Reachability","base_m
 Another script compares the regression performance over the training dataset for multiple networks: `matlab_simulation/Check_NN_Accuracy.m`.
 
 <p align="center">
-  <img src="Figures/fig_5.svg" width="50%" />
+  <img src="../Figures/fig_5.svg" width="50%" />
 </p>
 
 # Part 5 - Reachability with CORA (MATLAB)
